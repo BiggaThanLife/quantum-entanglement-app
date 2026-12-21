@@ -1,6 +1,6 @@
 # Brick Builder
 
-A phone game for brick sets: first sort a messy pile into colour bins, then build the set step by step.
+A phone game for brick sets: first sort a messy pile into coloured trays, then build the set step by step.
 
 ![Blender-made bricks](assets/bricks/preview.png)
 
@@ -16,7 +16,7 @@ python3 -m http.server 8000
 
 Over HTTPS (for example GitHub Pages) it can be added to the home screen and works offline.
 
-- **Sort**: drag a piece into its colour bin, or tap the piece and then the bin. Large sets come in batches of 40.
+- **Sort**: full screen. Pick a piece up (it floats over the heap) and drop or toss it into the tray of its colour, or tap the piece and then the tray. The wrong tray throws it back. Hold a piece to see its colour. Large sets come in batches of up to 40 pieces in up to 6 colours.
 - **Build**: pick the piece from the tray and tap its see-through ghost. Drag to orbit, pinch to zoom. **Hint** picks the next piece for you.
 - **Free build**: for imported sets, and for any set once it's finished. Tap the baseplate, use **Rotate**, then **Place**.
 - Progress saves on the phone. Use the **⋯** menu to skip sorting, switch modes or start over.
