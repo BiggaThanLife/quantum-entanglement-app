@@ -2,7 +2,7 @@
 // a set inventory the game can sort and build.
 //
 // What a manual gives us: building-instruction PDFs end with a parts list where each
-// piece is printed as "3x" over a picture and its 6-7 digit element ID below. We read
+// piece is printed as "3x" over a picture and its 4-7 digit element ID below. We read
 // that text with pdf.js and pair each element ID with the nearest count above it.
 // The cover also carries the set number. Element IDs encode part *and* colour, but
 // turning them into shapes needs a lookup table: the Rebrickable API (free key) does it.
@@ -29,8 +29,8 @@ export async function readManual(file, log) {
     for (const it of items) {
       let m;
       if ((m = it.s.match(/^(\d{1,3})\s*[x×]$/i))) qtys.push({ ...it, q: +m[1] });
-      else if ((m = it.s.match(/^(\d{1,3})\s*[x×]\s+(\d{6,7})$/i))) ids.push({ ...it, id: m[2], q: +m[1] });
-      else if (/^\d{6,7}$/.test(it.s)) ids.push({ ...it, id: it.s });
+      else if ((m = it.s.match(/^(\d{1,3})\s*[x×]\s+(\d{4,7})$/i))) ids.push({ ...it, id: m[2], q: +m[1] });
+      else if (/^\d{4,7}$/.test(it.s)) ids.push({ ...it, id: it.s });
       for (const sm of it.s.matchAll(/\b(\d{4,6})(?:-\d)?\b/g)) {
         if (n <= 3 || n > doc.numPages - 3) numberHits.set(sm[1], (numberHits.get(sm[1]) || 0) + 1);
       }
@@ -53,7 +53,13 @@ export async function readManual(file, log) {
       log(`page ${n}: parts list, ${ids.length} element IDs`);
     }
   }
-  const setNumbers = [...numberHits].filter(([k]) => !elements.has(k)).sort((a, b) => b[1] - a[1]).map(([k]) => k).slice(0, 5);
+  // Covers usually print the set number as artwork, so text hits are often just the
+  // copyright year: skip anything that looks like a year, and trust a "21369-1" filename first.
+  const fromName = file.name.match(/(?:^|\D)(\d{4,6})-\d+(?:\D|$)/)?.[1];
+  const setNumbers = [...numberHits].filter(([k]) => !elements.has(k) && !/^(19|20)\d\d$/.test(k))
+    .sort((a, b) => b[1] - a[1]).map(([k]) => k);
+  if (fromName) setNumbers.unshift(fromName);
+  setNumbers.splice(5);
   if (!textPages) log('No text layer in this PDF (scanned pages), so pieces cannot be read from it.');
   log(`found ${elements.size} different elements, ${[...elements.values()].reduce((a, b) => a + b, 0)} pieces`);
   if (setNumbers.length) log(`set number candidates: ${setNumbers.join(', ')}`);

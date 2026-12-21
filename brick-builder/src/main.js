@@ -140,7 +140,9 @@ $('#pdfIn').onchange = async (e) => {
   try {
     const r = await imp.readManual(file, d.log);
     d.extra.innerHTML = `<label>Set number<br><input type="text" id="setNum" inputmode="numeric" value="${esc(r.setNumbers[0] || '')}"></label>
-      <small>${r.elements.length ? `${r.elements.length} element IDs read from the parts list.` : 'No parts list text found; the set number will be used.'}</small>`;
+      <small>${r.elements.length ? `${r.elements.length} element types read from the parts list. ` : 'No parts list text found, so the set number is needed. '}
+      ${r.setNumbers.length ? '' : 'The set number is not printed as text in this manual: type it in from the cover for a quick lookup'
+        + (r.elements.length ? `, or leave it empty to look up each element (about ${Math.ceil(r.elements.length / 55)} min).` : '.')}</small>`;
     d.acts.innerHTML = '<button value="">Cancel</button><button value="go" class="primary">Get pieces</button>';
     dlg.onclose = async () => {
       if (dlg.returnValue !== 'go') return;
