@@ -70,12 +70,39 @@ export function rayToPlane(clientX, clientY, y) {
   return stage.raycaster.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -y), out) ? out : null;
 }
 
-// Short click for a snap, low buzz for a miss.
+// Brick-on-brick knock from the physics: louder for harder hits, lower for heavier bricks.
+let lastClack = 0;
+export function clack(strength, mass = 1) {
+  const now = performance.now();
+  if (now - lastClack < 35) return;   // a falling heap makes hundreds of contacts
+  lastClack = now;
+  try {
+    actx ??= new AudioContext();
+    if (actx.state !== 'running') return;
+    const t = actx.currentTime, o = actx.createOscillator(), g = actx.createGain();
+    o.type = 'square';
+    o.frequency.setValueAtTime(1400 / Math.sqrt(1 + mass) + Math.random() * 300, t);
+    g.gain.setValueAtTime(0.05 * strength, t);
+    g.gain.exponentialRampToValueAtTime(0.0005, t + 0.04);
+    o.connect(g).connect(actx.destination); o.start(t); o.stop(t + 0.05);
+  } catch {}
+}
+
+// Short click for a snap, low buzz for a miss, a rattle for a pour.
 let actx;
 export function sound(kind) {
   try {
     actx ??= new AudioContext();
     const o = actx.createOscillator(), g = actx.createGain(), t = actx.currentTime;
+    if (kind === 'pour') { // rattle: a burst of tiny clicks
+      for (let i = 0; i < 14; i++) {
+        const oi = actx.createOscillator(), gi = actx.createGain(), ti = t + i * 0.035 + Math.random() * 0.02;
+        oi.type = 'square'; oi.frequency.value = 900 + Math.random() * 900;
+        gi.gain.setValueAtTime(0.035, ti); gi.gain.exponentialRampToValueAtTime(0.0005, ti + 0.03);
+        oi.connect(gi).connect(actx.destination); oi.start(ti); oi.stop(ti + 0.04);
+      }
+      return;
+    }
     o.type = kind === 'bad' ? 'sawtooth' : 'triangle';
     o.frequency.setValueAtTime(kind === 'bad' ? 140 : kind === 'win' ? 660 : 900, t);
     if (kind === 'win') o.frequency.setValueAtTime(990, t + 0.12);
