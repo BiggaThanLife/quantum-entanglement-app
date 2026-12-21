@@ -20,6 +20,7 @@ Over HTTPS (for example GitHub Pages) it can be added to the home screen and wor
 - **Build**: pick the piece from the tray and tap its see-through ghost. Drag to orbit, pinch to zoom. **Hint** picks the next piece for you.
 - **Free build**: for imported sets, and for any set once it's finished. Tap the baseplate, use **Rotate**, then **Place**.
 - **Find a piece**: tap 🔍 Find in the tray and type the number printed under the piece in the manual's parts list (like 4211613), a part number, or words such as "brown corner". Or tap that number (or its picture) in the manual viewer.
+- **Fix a piece**: tap a placed piece (or press and hold it while a tray piece is selected). It lifts and shows its name, colour and manual number, with **Move** (or just drag it), **Find more** and **To tray**.
 - Progress saves on the phone. Use the **⋯** menu to skip sorting, switch modes or start over.
 
 ## Adding sets

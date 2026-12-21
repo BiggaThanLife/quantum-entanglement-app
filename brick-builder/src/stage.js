@@ -132,6 +132,8 @@ export function sound(kind) {
     const t = actx.currentTime;
     if (kind === 'pour') {
       for (let i = 0; i < 12; i++) tick(t + i * 0.04 + Math.random() * 0.03, 2600 + Math.random() * 1400, 0.012, 0.03);
+    } else if (kind === 'tick') {            // picking a piece up
+      tick(t, 3000, 0.03, 0.025);
     } else if (kind === 'snap') {
       tick(t, 2200, 0.05, 0.035, 0.5);
       tick(t + 0.03, 3600, 0.025, 0.025);

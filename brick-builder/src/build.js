@@ -170,7 +170,7 @@ export function startBuild({ set, prog, ui, onExit }) {
   }
   let sheet = null;
   function closeFind() { sheet?.remove(); sheet = null; }
-  function openFind() {
+  function openFind(prefill = '') {
     closeFind();
     sheet = document.createElement('div');
     sheet.className = 'findSheet';
@@ -198,7 +198,8 @@ export function startBuild({ set, prog, ui, onExit }) {
       const b = e.target.closest('.frow'); if (!b || b.disabled) return;
       closeFind(); choose(b.dataset.k);
     });
-    setTimeout(() => input.focus(), 50);
+    if (prefill) { input.value = prefill; input.dispatchEvent(new Event('input')); }
+    else setTimeout(() => input.focus(), 50);
   }
   // the manual viewer asks for a piece when a parts-list number is tapped
   async function onManualFind(e) {
@@ -338,6 +339,7 @@ export function startBuild({ set, prog, ui, onExit }) {
       scene.add(preview);
     }
     placeAt(preview, b.x, b.y, b.z);
+    preview.updateMatrixWorld(true);          // so a press can grab it before the next frame
     preview.userData.b = b;
     tools.querySelector('[data-a=place]').disabled = false;
     tools.querySelector('[data-a=down]').disabled = b.y <= 1;
@@ -355,8 +357,11 @@ export function startBuild({ set, prog, ui, onExit }) {
     ui.status(`Free build · ${placedFree.length} placed`);
     ui.callout(selected ? `<span class="grow">Tap where the piece should go, then drag it into place. Use <b>▼</b> to slide it under other pieces.</span>`
       : `<span class="grow">Pick a piece from the tray.</span>`);
-    tools.innerHTML = '<button data-a="rot">⟳</button><button data-a="up" disabled>▲</button><button data-a="down" disabled>▼</button><button data-a="undo">↶ Undo</button><button data-a="place" class="primary" disabled>Place</button>';
-    tools.querySelector('[data-a=undo]').disabled = !placedFree.length;
+    if (moving) ui.callout(`<span class="grow">Drag the piece to its new spot, then <b>Place</b>. <b>Cancel</b> puts it back.</span>`);
+    else if (!selected && placedFree.length) ui.callout(`<span class="grow">Pick a piece from the tray, or tap a placed piece to move it.</span>`);
+    tools.innerHTML = '<button data-a="rot">⟳</button><button data-a="up" disabled>▲</button><button data-a="down" disabled>▼</button>' +
+      (moving ? '<button data-a="cancel">✕ Cancel</button>' : '<button data-a="undo">↶ Undo</button>') + '<button data-a="place" class="primary" disabled>Place</button>';
+    const u = tools.querySelector('[data-a=undo]'); if (u) u.disabled = !placedFree.length;
   }
   function nudge(dy) {
     if (!preview) return;
@@ -370,6 +375,7 @@ export function startBuild({ set, prog, ui, onExit }) {
     if (!plan) { sound('bad'); ui.toast('No room there'); return; }
     clearPreview();
     if (plan.ids.length) { moveBy(plan.ids, plan.dy); b.lift = plan; ui.toast(`Lifted ${plan.ids.length} piece${plan.ids.length > 1 ? 's' : ''} to fit it under`); }
+    moving = null;
     placedFree.push(b); use(b.p, b.c); addSolid(b, true); rebuildOcc(); sound('snap');
     prog.free = placedFree; ui.save();
     if (left(selected) <= 0) selected = null;
@@ -383,7 +389,61 @@ export function startBuild({ set, prog, ui, onExit }) {
     rebuildOcc(); prog.free = placedFree; ui.save(); renderTray(); freeTools();
   }
 
+  // ---- tap a placed piece: highlight it, show its number, move it or take it off ----
+  let picked = null, moving = null;   // picked: { b, g, mat }; moving: the record being moved
+  const meshOf = b => solid.children.find(o => o.userData.b === b);
+  function unpick() {
+    if (!picked) return;
+    const { b, g, mats } = picked; picked = null;
+    g.traverse(o => { if (o.isMesh && mats.has(o)) o.material = mats.get(o); });
+    placeAt(g, b.x, b.y, b.z);
+  }
+  async function pickPiece(b) {
+    unpick(); clearPreview();
+    const g = meshOf(b); if (!g) return;
+    const mats = new Map();
+    g.traverse(o => { if (o.isMesh) { mats.set(o, o.material); o.material = o.material.clone(); o.material.emissive = new THREE.Color(0x6a5200); } });
+    g.position.y += 0.18;                     // lifts a little off its studs
+    picked = { b, g, mats };
+    navigator.vibrate?.(10); sound('tick');
+    const name = partOf(b.p).name, col = colorInfo(b.c).name;
+    const els = await elementsFor(b.p, b.c);
+    if (picked?.b !== b) return;
+    const num = els[0] || b.p;
+    picked.num = num;
+    ui.callout(`<img class="cimg" src="${thumbnail(b.p, b.c)}" alt=""><span class="grow"><b>${esc(name)}</b><br><small>${esc(col)} · #${esc(num)}${els.length > 1 ? ' (or ' + els.slice(1, 3).join(', ') + ')' : ''}</small></span>`);
+    tools.innerHTML = guided
+      ? '<button data-a="more">🔍 Find more</button><button data-a="unpick" class="primary">Done</button>'
+      : '<button data-a="move">✋ Move</button><button data-a="more">🔍 Find more</button><button data-a="unplace">↩ To tray</button><button data-a="unpick">✕</button>';
+  }
+  // take a placed record off the model (indices in later lift records shift down)
+  function takeOff(b) {
+    const i = placedFree.indexOf(b); if (i < 0) return;
+    placedFree.splice(i, 1);
+    for (const q of placedFree) if (q.lift) q.lift = { dy: q.lift.dy, ids: q.lift.ids.filter(j => j !== i).map(j => j > i ? j - 1 : j) };
+    const g = meshOf(b); if (g) solid.remove(g);
+    used.set(key(b.p, b.c), used.get(key(b.p, b.c)) - 1);
+    rebuildOcc(); prog.free = placedFree; ui.save();
+  }
+  function startMove() {
+    if (!picked || guided) return;
+    const b = picked.b; unpick();
+    takeOff(b);
+    moving = { ...b }; delete moving.lift;
+    selected = key(b.p, b.c); previewRot = b.r;
+    renderTray(); freeTools();
+    showPreview({ p: b.p, c: b.c, x: b.x, y: b.y, z: b.z, r: b.r });
+  }
+  function cancelMove() {        // put it back where it was
+    if (!moving) return;
+    const b = moving; moving = null; clearPreview();
+    placedFree.push(b); use(b.p, b.c); addSolid(b, false); rebuildOcc();
+    prog.free = placedFree; ui.save();
+    selected = null; renderTray(); freeTools();
+  }
+
   function onSelect() {
+    if (guided) unpick();
     tray.querySelectorAll('.bin').forEach(el => el.classList.remove('sel'));
     renderTray();
     if (guided) {
@@ -392,7 +452,7 @@ export function startBuild({ set, prog, ui, onExit }) {
         const m = materialFor(g.userData.b.c, { ghost: true });
         g.children[0].material = g.userData.match ? m.clone() : m;
       });
-    } else { clearPreview(); freeTools(); }
+    } else { unpick(); if (moving) { const m = moving; moving = null; if (selected !== key(m.p, m.c)) ui.toast('Moved piece went back to the tray'); } clearPreview(); freeTools(); }
   }
 
   tools.addEventListener('click', (e) => {
@@ -411,14 +471,30 @@ export function startBuild({ set, prog, ui, onExit }) {
     else if (a === 'down') nudge(-1);
     else if (a === 'place') placeFree();
     else if (a === 'undo') undoFree();
+    else if (a === 'cancel') cancelMove();
+    else if (a === 'move') startMove();
+    else if (a === 'more') { const n = picked?.num; if (n) openFind(String(n)); }
+    else if (a === 'unplace') { const b = picked?.b; if (!b) return; unpick(); takeOff(b); sound('tick'); ui.toast('Back in the tray'); renderTray(); freeTools(); }
+    else if (a === 'unpick') { unpick(); if (guided) showStep(); else freeTools(); }
   });
 
   // taps on the 3D view (drags orbit the camera)
   let down = null;
-  let drag = null;
+  let drag = null, press = null;
+  const solidAt = (x, y) => { const h = pick(x, y, [solid])[0]; return h ? pieceOf(h.object) : null; };
   const onDown = e => {
     down = { x: e.clientX, y: e.clientY };
+    clearTimeout(press?.t); press = null;
+    // pressing the highlighted piece and dragging moves it straight away
+    if (!guided && picked && solidAt(e.clientX, e.clientY) === picked.b) {
+      startMove();
+    } else {
+      // press and hold a placed piece to pick it up, even while a tray piece is selected
+      const b = !drag && solidAt(e.clientX, e.clientY);
+      if (b) press = { b, t: setTimeout(() => { if (press?.b === b) { press = null; down = null; pickPiece(b); } }, 420) };
+    }
     if (guided || !preview || !pick(e.clientX, e.clientY, [preview]).length) return;
+    clearTimeout(press?.t); press = null;
     const b = preview.userData.b, y0 = b.y * PLATE, pt = rayToPlane(e.clientX, e.clientY, y0);
     if (!pt) return;
     drag = { y0, y: b.y, dx: b.x - pt.x, dz: b.z - pt.z, id: e.pointerId };
@@ -426,6 +502,7 @@ export function startBuild({ set, prog, ui, onExit }) {
     stage.canvas.setPointerCapture?.(e.pointerId);
   };
   const onMove = e => {
+    if (press && down && Math.hypot(e.clientX - down.x, e.clientY - down.y) > 8) { clearTimeout(press.t); press = null; }
     if (!drag || e.pointerId !== drag.id || !preview) return;
     const pt = rayToPlane(e.clientX, e.clientY, drag.y0); if (!pt) return;
     const o = preview.userData.b, { fw, fd } = footprint(partOf(o.p), o.r), n = size.x;
@@ -438,12 +515,14 @@ export function startBuild({ set, prog, ui, onExit }) {
   };
   const endDrag = () => { if (drag) { drag = null; controls.enabled = true; down = null; } };
   const onUp = e => {
+    clearTimeout(press?.t); press = null;
     if (drag) { endDrag(); return; }
     if (!down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 8) { down = null; return; }
     down = null;
+    if (picked) { const b = solidAt(e.clientX, e.clientY); if (b && b !== picked.b) pickPiece(b); else { unpick(); guided ? showStep() : freeTools(); } return; }
     if (guided) {
       const hit = pick(e.clientX, e.clientY, ghosts.children)[0];
-      if (!hit) return;
+      if (!hit) { const b = solidAt(e.clientX, e.clientY); if (b) pickPiece(b); return; }
       let g = hit.object; while (g.parent !== ghosts) g = g.parent;
       const k = key(g.userData.b.p, g.userData.b.c);
       if (selected === k) placeGhost(g);
@@ -451,6 +530,8 @@ export function startBuild({ set, prog, ui, onExit }) {
         sound('bad');
         ui.toast(selected ? 'Not that piece — look again' : `Find the ${colorInfo(g.userData.b.c).name} ${partOf(g.userData.b.p).name} in your tray`);
       }
+    } else if (!selected || (moving && !preview)) {
+      const b = solidAt(e.clientX, e.clientY); if (b) pickPiece(b);
     } else if (selected) {
       const targets = [base, solid, ...(preview ? [preview] : [])];
       const hit = pick(e.clientX, e.clientY, targets)[0];
