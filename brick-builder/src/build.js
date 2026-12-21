@@ -2,7 +2,7 @@
 // from the sorted tray and tap its see-through ghost. Sets without instructions
 // (imported from a parts list) open in free build: tap the baseplate to drop pieces.
 import * as THREE from 'three';
-import { stage, newScene, enableOrbit, pick, sound } from './stage.js';
+import { stage, newScene, enableOrbit, pick, rayToPlane, sound } from './stage.js';
 import { makePiece, placeAt, materialFor, footprint, getPart, partFromName, colorInfo, thumbnail, PLATE } from './bricks.js';
 import { inventoryOf } from './sets.js';
 
@@ -243,6 +243,11 @@ export function startBuild({ set, prog, ui, onExit }) {
     if (n.y < -0.5) return Math.max(1, q.y - h);        // tapped its underside: go under
     return q.y;                                         // tapped a side: same level, beside it
   }
+  function restLevel(b) {
+    let y = 1;
+    placedFree.forEach(q => { if (overlapXZ(b, q)) y = Math.max(y, q.y + partOf(q.p).h); });
+    return y;
+  }
   function candidate(point, y) {
     const it = inv.get(selected), p = partOf(it.p), { fw, fd } = footprint(p, previewRot), n = size.x;
     const x = THREE.MathUtils.clamp(Math.round(point.x - fw / 2), 0, n - fw);
@@ -250,18 +255,21 @@ export function startBuild({ set, prog, ui, onExit }) {
     return { p: it.p, c: it.c, x, y: Math.max(1, y), z, r: previewRot };
   }
   function showPreview(b) {
-    if (preview) scene.remove(preview);
-    preview = makePiece(b.p, b.c, { rot: b.r, ghost: true });
+    const o = preview && preview.userData.b;
+    if (!(o && o.p === b.p && o.c === b.c && o.r === b.r)) {
+      if (preview) scene.remove(preview);
+      preview = makePiece(b.p, b.c, { rot: b.r, ghost: true });
+      scene.add(preview);
+    }
     placeAt(preview, b.x, b.y, b.z);
     preview.userData.b = b;
-    scene.add(preview);
     tools.querySelector('[data-a=place]').disabled = false;
     tools.querySelector('[data-a=down]').disabled = b.y <= 1;
     tools.querySelector('[data-a=up]').disabled = false;
     const plan = liftPlan(b);
     ui.callout(!plan ? `<span class="grow">No room there. Try another spot or level.</span>`
       : plan.ids.length ? `<span class="grow"><b>Place</b> slides it underneath and lifts ${plan.ids.length} piece${plan.ids.length > 1 ? 's' : ''} above it.</span>`
-      : `<span class="grow">Use <b>▲ ▼</b> to change the level, then <b>Place</b>.</span>`);
+      : `<span class="grow">Drag the ghost to move it, <b>▲ ▼</b> to change the level, then <b>Place</b>.</span>`);
   }
   function clearPreview() {
     if (preview) scene.remove(preview); preview = null;
@@ -269,7 +277,7 @@ export function startBuild({ set, prog, ui, onExit }) {
   }
   function freeTools() {
     ui.status(`Free build · ${placedFree.length} placed`);
-    ui.callout(selected ? `<span class="grow">Tap where the piece should go. Tap underneath a piece, or use <b>▼</b>, to slide it under.</span>`
+    ui.callout(selected ? `<span class="grow">Tap where the piece should go, then drag it into place. Use <b>▼</b> to slide it under other pieces.</span>`
       : `<span class="grow">Pick a piece from the tray.</span>`);
     tools.innerHTML = '<button data-a="rot">⟳</button><button data-a="up" disabled>▲</button><button data-a="down" disabled>▼</button><button data-a="undo">↶ Undo</button><button data-a="place" class="primary" disabled>Place</button>';
     tools.querySelector('[data-a=undo]').disabled = !placedFree.length;
@@ -331,8 +339,30 @@ export function startBuild({ set, prog, ui, onExit }) {
 
   // taps on the 3D view (drags orbit the camera)
   let down = null;
-  const onDown = e => { down = { x: e.clientX, y: e.clientY }; };
+  let drag = null;
+  const onDown = e => {
+    down = { x: e.clientX, y: e.clientY };
+    if (guided || !preview || !pick(e.clientX, e.clientY, [preview]).length) return;
+    const b = preview.userData.b, y0 = b.y * PLATE, pt = rayToPlane(e.clientX, e.clientY, y0);
+    if (!pt) return;
+    drag = { y0, y: b.y, dx: b.x - pt.x, dz: b.z - pt.z, id: e.pointerId };
+    controls.enabled = false;                 // don't spin the camera while dragging
+    stage.canvas.setPointerCapture?.(e.pointerId);
+  };
+  const onMove = e => {
+    if (!drag || e.pointerId !== drag.id || !preview) return;
+    const pt = rayToPlane(e.clientX, e.clientY, drag.y0); if (!pt) return;
+    const o = preview.userData.b, { fw, fd } = footprint(partOf(o.p), o.r), n = size.x;
+    const x = THREE.MathUtils.clamp(Math.round(pt.x + drag.dx), 0, n - fw);
+    const z = THREE.MathUtils.clamp(Math.round(pt.z + drag.dz), 0, n - fd);
+    if (x === o.x && z === o.z) return;
+    const b = { ...o, x, z };
+    b.y = Math.min(drag.y, restLevel(b));     // keep its level (so it can slide under), but never float
+    showPreview(b);
+  };
+  const endDrag = () => { if (drag) { drag = null; controls.enabled = true; down = null; } };
   const onUp = e => {
+    if (drag) { endDrag(); return; }
     if (!down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 8) { down = null; return; }
     down = null;
     if (guided) {
@@ -349,7 +379,7 @@ export function startBuild({ set, prog, ui, onExit }) {
       const targets = [base, solid, ...(preview ? [preview] : [])];
       const hit = pick(e.clientX, e.clientY, targets)[0];
       if (!hit) return;
-      if (preview && isIn(hit.object, preview)) { placeFree(); return; }
+      if (preview && isIn(hit.object, preview)) return;   // only the Place button places
       const h = partOf(inv.get(selected).p).h;
       const pt = hit.point.clone();
       if (hit.face && pieceOf(hit.object)) {   // side tap: step out beside the piece
@@ -364,8 +394,10 @@ export function startBuild({ set, prog, ui, onExit }) {
     }
   };
   const isIn = (o, root) => { for (; o; o = o.parent) if (o === root) return true; return false; };
-  stage.canvas.addEventListener('pointerdown', onDown);
+  stage.canvas.addEventListener('pointerdown', onDown, true);
+  stage.canvas.addEventListener('pointermove', onMove);
   stage.canvas.addEventListener('pointerup', onUp);
+  stage.canvas.addEventListener('pointercancel', endDrag);
 
   // ---- restore saved progress ----
   if (guided) {
@@ -378,7 +410,10 @@ export function startBuild({ set, prog, ui, onExit }) {
   }
 
   return () => {
-    stage.canvas.removeEventListener('pointerdown', onDown);
+    stage.canvas.removeEventListener('pointerdown', onDown, true);
+    stage.canvas.removeEventListener('pointermove', onMove);
     stage.canvas.removeEventListener('pointerup', onUp);
+    stage.canvas.removeEventListener('pointercancel', endDrag);
+    controls.enabled = true;
   };
 }
