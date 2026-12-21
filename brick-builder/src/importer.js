@@ -191,7 +191,8 @@ function merge(inv) {
 
 // Register an imported set's parts and colours so the renderer knows them.
 export function registerSetAssets(set) {
-  for (const p of set.parts || []) if (!getPart(p.id)) registerPart(p);
+  // shapes are worked out again from the names, so sets imported earlier pick up new shape families
+  for (const p of set.parts || []) if (!getPart(p.id)) registerPart(partFromName(p.id, p.name));
   for (const c of set.colors || []) if (colorInfo(c.id).name.startsWith('Colour ')) registerColor(c.id, c.name, c.hex);
 }
 

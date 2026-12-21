@@ -78,6 +78,21 @@ def add_slope(bm, w, h, d):
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
 
 
+def add_round(bm, w, h, d):
+    """Cylinder of diameter w (less the gap), bevelled at the top and bottom rims."""
+    r = w / 2 - GAP / 2
+    m = Matrix.Translation(g(w / 2, h / 2, d / 2)) @ Matrix.Rotation(0, 4, "X")
+    res = bmesh.ops.create_cone(bm, cap_ends=True, cap_tris=False, segments=40,
+                                radius1=r, radius2=r, depth=h - 0.005, matrix=m)
+    verts = res["verts"]
+    rims = [e for v in verts for e in v.link_edges if all(len(f.verts) > 4 for f in e.link_faces[:1]) or len(e.link_faces) == 2]
+    rim_edges = list({e for e in rims if any(len(f.verts) > 4 for f in e.link_faces)})
+    bmesh.ops.bevel(bm, geom=rim_edges, offset=BEVEL * 0.8, segments=2, affect="EDGES", profile=0.5)
+    for f in bm.faces:
+        if len(f.verts) == 4 and any(v in verts for v in f.verts):
+            f.smooth = True
+
+
 def add_stud(bm, x, top, z):
     m = Matrix.Translation(g(x, top + STUD_H / 2, z))
     res = bmesh.ops.create_cone(bm, cap_ends=True, cap_tris=False, segments=24,
@@ -92,13 +107,22 @@ def build_part(p):
     w, d, kind = p["w"], p["d"], p["kind"]
     h = p["h"] * PLATE
     bm = bmesh.new()
-    if kind == "slope":
+    if kind == "round":
+        add_round(bm, w, h, d)
+        if p.get("base") != "tile":
+            for i in range(w):
+                for j in range(d):
+                    cx, cz = i + 0.5, j + 0.5
+                    if w == 1 or math.hypot(cx - w / 2, cz - d / 2) <= w / 2 - 0.25:
+                        add_stud(bm, cx, h, cz)
+        stud_rows = range(0)
+    elif kind == "slope":
         add_slope(bm, w, h, d)
         stud_rows = range(1)          # only the flat back row carries studs
     else:
         add_box(bm, w, h, d)
         stud_rows = range(d) if kind != "tile" else range(0)
-    for i in range(w):
+    for i in range(w if kind != "round" else 0):
         for j in stud_rows:
             add_stud(bm, i + 0.5, h, j + 0.5)
     me = bpy.data.meshes.new(p["id"])

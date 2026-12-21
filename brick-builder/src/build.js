@@ -86,19 +86,54 @@ export function startBuild({ set, prog, ui, onExit }) {
   // ---- tray ----
   ui.bottom.innerHTML = `<div class="row tray"></div><div class="tools"></div>`;
   const tray = ui.bottom.querySelector('.tray'), tools = ui.bottom.querySelector('.tools');
+  // The tray opens on colour folders; tapping one shows just that colour's pieces.
+  let openColor = null;
+  function stepNeeds() { // piece keys still needed in the current guided step
+    return new Set(guided ? ghosts.children.map(g => key(g.userData.b.p, g.userData.b.c)) : []);
+  }
   function renderTray() {
+    const keepScroll = tray.dataset.open === String(openColor) ? tray.scrollLeft : 0;
     tray.innerHTML = '';
-    const entries = [...inv.entries()].filter(([k]) => left(k) > 0)
-      .sort((a, b) => a[1].c - b[1].c || partOf(a[1].p).name.localeCompare(partOf(b[1].p).name));
-    for (const [k, it] of entries) {
+    const entries = [...inv.entries()].filter(([k]) => left(k) > 0);
+    if (!entries.length) { tray.innerHTML = '<div class="sub" style="margin:8px">Tray empty: every piece is used.</div>'; return; }
+    const byColor = new Map();
+    for (const e of entries) { if (!byColor.has(e[1].c)) byColor.set(e[1].c, []); byColor.get(e[1].c).push(e); }
+    if (openColor !== null && !byColor.has(openColor)) openColor = null;
+    const needs = stepNeeds();
+    const add = (cls, html, title, onClick) => {
       const el = document.createElement('div');
-      el.className = 'bin' + (selected === k ? ' sel' : ''); el.dataset.k = k;
-      el.innerHTML = `<img src="${thumbnail(it.p, it.c)}" alt=""><div class="ct">×${left(k)}</div><div class="nm">${partOf(it.p).name}</div>`;
-      el.title = `${colorInfo(it.c).name} ${partOf(it.p).name}`;
-      el.addEventListener('click', () => { selected = selected === k ? null : k; onSelect(); });
-      tray.appendChild(el);
+      el.className = 'bin ' + cls; el.innerHTML = html; el.title = title;
+      el.addEventListener('click', onClick); tray.appendChild(el); return el;
+    };
+    if (openColor === null) {
+      const folders = [...byColor].sort((a, b) => colorInfo(a[0]).name.localeCompare(colorInfo(b[0]).name));
+      for (const [c, list] of folders) {
+        const ci = colorInfo(c), pcs = list.reduce((n, [k]) => n + left(k), 0);
+        const need = list.some(([k]) => needs.has(k)), sel = selected && inv.get(selected)?.c === c;
+        const el = add('folder' + (need ? ' need' : '') + (sel ? ' sel' : ''),
+          `<div class="sw" style="background:${ci.hex}"></div><div class="ct">${pcs} pcs</div><div class="nm">${ci.name}</div>`,
+          `${ci.name}: ${list.length} kinds`, () => { openColor = c; renderTray(); });
+        el.dataset.color = c;
+      }
+    } else {
+      const ci = colorInfo(openColor);
+      add('back', `<div class="arrow">‹</div><div class="sw" style="background:${ci.hex}"></div><div class="nm">All colours</div>`,
+        'Back to all colours', () => { openColor = null; renderTray(); });
+      const list = byColor.get(openColor).sort((a, b) => (needs.has(b[0]) - needs.has(a[0])) || partOf(a[1].p).name.localeCompare(partOf(b[1].p).name));
+      for (const [k, it] of list) {
+        const el = add((selected === k ? 'sel' : '') + (needs.has(k) ? ' need' : ''),
+          `<img src="${thumbnail(it.p, it.c)}" alt=""><div class="ct">×${left(k)}</div><div class="nm">${partOf(it.p).name}</div>`,
+          `${ci.name} ${partOf(it.p).name}`, () => { selected = selected === k ? null : k; onSelect(); });
+        el.dataset.k = k;
+      }
     }
-    if (!entries.length) tray.innerHTML = '<div class="sub" style="margin:8px">Tray empty — every piece is used.</div>';
+    tray.dataset.open = String(openColor);
+    tray.scrollLeft = keepScroll;
+  }
+  // open the folder holding a piece (used by Hint and the step list)
+  function revealInTray(k) {
+    openColor = inv.get(k).c; renderTray();
+    tray.querySelector(`[data-k="${CSS.escape(k)}"]`)?.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' });
   }
 
   // =============== guided ===============
@@ -208,7 +243,7 @@ export function startBuild({ set, prog, ui, onExit }) {
     if (a === 'hint') {
       const g = ghosts.children[0]; if (!g) return;
       selected = key(g.userData.b.p, g.userData.b.c); onSelect();
-      tray.querySelector('.sel')?.scrollIntoView({ inline: 'center', behavior: 'smooth' });
+      revealInTray(selected);
       ui.toast(`${colorInfo(g.userData.b.c).name} ${partOf(g.userData.b.p).name}`);
     } else if (a === 'restart') {
       ui.ask('Take the model apart and start the build again?').then(ok => { if (ok) { prog.step = 0; prog.stepPlaced = []; ui.save(); ui.reopen(); } });

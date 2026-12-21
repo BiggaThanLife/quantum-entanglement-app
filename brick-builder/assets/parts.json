@@ -1,37 +1,324 @@
 {
-  "_units": "w and d are in studs, h is in plates (a standard brick is 3 plates tall). Slopes: d is the depth along the slope, w the width.",
-  "parts": [
-    { "id": "3005",  "name": "Brick 1 x 1",    "kind": "brick", "w": 1, "d": 1, "h": 3 },
-    { "id": "3004",  "name": "Brick 1 x 2",    "kind": "brick", "w": 1, "d": 2, "h": 3 },
-    { "id": "3622",  "name": "Brick 1 x 3",    "kind": "brick", "w": 1, "d": 3, "h": 3 },
-    { "id": "3010",  "name": "Brick 1 x 4",    "kind": "brick", "w": 1, "d": 4, "h": 3 },
-    { "id": "3009",  "name": "Brick 1 x 6",    "kind": "brick", "w": 1, "d": 6, "h": 3 },
-    { "id": "3008",  "name": "Brick 1 x 8",    "kind": "brick", "w": 1, "d": 8, "h": 3 },
-    { "id": "3003",  "name": "Brick 2 x 2",    "kind": "brick", "w": 2, "d": 2, "h": 3 },
-    { "id": "3002",  "name": "Brick 2 x 3",    "kind": "brick", "w": 2, "d": 3, "h": 3 },
-    { "id": "3001",  "name": "Brick 2 x 4",    "kind": "brick", "w": 2, "d": 4, "h": 3 },
-    { "id": "2456",  "name": "Brick 2 x 6",    "kind": "brick", "w": 2, "d": 6, "h": 3 },
-    { "id": "3024",  "name": "Plate 1 x 1",    "kind": "plate", "w": 1, "d": 1, "h": 1 },
-    { "id": "3023",  "name": "Plate 1 x 2",    "kind": "plate", "w": 1, "d": 2, "h": 1 },
-    { "id": "3623",  "name": "Plate 1 x 3",    "kind": "plate", "w": 1, "d": 3, "h": 1 },
-    { "id": "3710",  "name": "Plate 1 x 4",    "kind": "plate", "w": 1, "d": 4, "h": 1 },
-    { "id": "3666",  "name": "Plate 1 x 6",    "kind": "plate", "w": 1, "d": 6, "h": 1 },
-    { "id": "3022",  "name": "Plate 2 x 2",    "kind": "plate", "w": 2, "d": 2, "h": 1 },
-    { "id": "3021",  "name": "Plate 2 x 3",    "kind": "plate", "w": 2, "d": 3, "h": 1 },
-    { "id": "3020",  "name": "Plate 2 x 4",    "kind": "plate", "w": 2, "d": 4, "h": 1 },
-    { "id": "3795",  "name": "Plate 2 x 6",    "kind": "plate", "w": 2, "d": 6, "h": 1 },
-    { "id": "3034",  "name": "Plate 2 x 8",    "kind": "plate", "w": 2, "d": 8, "h": 1 },
-    { "id": "3031",  "name": "Plate 4 x 4",    "kind": "plate", "w": 4, "d": 4, "h": 1 },
-    { "id": "3032",  "name": "Plate 4 x 6",    "kind": "plate", "w": 4, "d": 6, "h": 1 },
-    { "id": "3958",  "name": "Plate 6 x 6",    "kind": "plate", "w": 6, "d": 6, "h": 1 },
-    { "id": "3036",  "name": "Plate 6 x 8",    "kind": "plate", "w": 6, "d": 8, "h": 1 },
-    { "id": "3070b", "name": "Tile 1 x 1",     "kind": "tile",  "w": 1, "d": 1, "h": 1 },
-    { "id": "3069b", "name": "Tile 1 x 2",     "kind": "tile",  "w": 1, "d": 2, "h": 1 },
-    { "id": "2431",  "name": "Tile 1 x 4",     "kind": "tile",  "w": 1, "d": 4, "h": 1 },
-    { "id": "3068b", "name": "Tile 2 x 2",     "kind": "tile",  "w": 2, "d": 2, "h": 1 },
-    { "id": "3040",  "name": "Slope 45 2 x 1", "kind": "slope", "w": 1, "d": 2, "h": 3 },
-    { "id": "3039",  "name": "Slope 45 2 x 2", "kind": "slope", "w": 2, "d": 2, "h": 3 },
-    { "id": "3038",  "name": "Slope 45 2 x 3", "kind": "slope", "w": 3, "d": 2, "h": 3 },
-    { "id": "3037",  "name": "Slope 45 2 x 4", "kind": "slope", "w": 4, "d": 2, "h": 3 }
-  ]
+ "_units": "w and d are in studs, h is in plates (a standard brick is 3 plates tall). Slopes: d is the depth along the slope, w the width. Round parts: a cylinder of diameter w; base says whether it is a plate, tile or brick.",
+ "parts": [
+  {
+   "id": "3005",
+   "name": "Brick 1 x 1",
+   "kind": "brick",
+   "w": 1,
+   "d": 1,
+   "h": 3
+  },
+  {
+   "id": "3004",
+   "name": "Brick 1 x 2",
+   "kind": "brick",
+   "w": 1,
+   "d": 2,
+   "h": 3
+  },
+  {
+   "id": "3622",
+   "name": "Brick 1 x 3",
+   "kind": "brick",
+   "w": 1,
+   "d": 3,
+   "h": 3
+  },
+  {
+   "id": "3010",
+   "name": "Brick 1 x 4",
+   "kind": "brick",
+   "w": 1,
+   "d": 4,
+   "h": 3
+  },
+  {
+   "id": "3009",
+   "name": "Brick 1 x 6",
+   "kind": "brick",
+   "w": 1,
+   "d": 6,
+   "h": 3
+  },
+  {
+   "id": "3008",
+   "name": "Brick 1 x 8",
+   "kind": "brick",
+   "w": 1,
+   "d": 8,
+   "h": 3
+  },
+  {
+   "id": "3003",
+   "name": "Brick 2 x 2",
+   "kind": "brick",
+   "w": 2,
+   "d": 2,
+   "h": 3
+  },
+  {
+   "id": "3002",
+   "name": "Brick 2 x 3",
+   "kind": "brick",
+   "w": 2,
+   "d": 3,
+   "h": 3
+  },
+  {
+   "id": "3001",
+   "name": "Brick 2 x 4",
+   "kind": "brick",
+   "w": 2,
+   "d": 4,
+   "h": 3
+  },
+  {
+   "id": "2456",
+   "name": "Brick 2 x 6",
+   "kind": "brick",
+   "w": 2,
+   "d": 6,
+   "h": 3
+  },
+  {
+   "id": "3024",
+   "name": "Plate 1 x 1",
+   "kind": "plate",
+   "w": 1,
+   "d": 1,
+   "h": 1
+  },
+  {
+   "id": "3023",
+   "name": "Plate 1 x 2",
+   "kind": "plate",
+   "w": 1,
+   "d": 2,
+   "h": 1
+  },
+  {
+   "id": "3623",
+   "name": "Plate 1 x 3",
+   "kind": "plate",
+   "w": 1,
+   "d": 3,
+   "h": 1
+  },
+  {
+   "id": "3710",
+   "name": "Plate 1 x 4",
+   "kind": "plate",
+   "w": 1,
+   "d": 4,
+   "h": 1
+  },
+  {
+   "id": "3666",
+   "name": "Plate 1 x 6",
+   "kind": "plate",
+   "w": 1,
+   "d": 6,
+   "h": 1
+  },
+  {
+   "id": "3022",
+   "name": "Plate 2 x 2",
+   "kind": "plate",
+   "w": 2,
+   "d": 2,
+   "h": 1
+  },
+  {
+   "id": "3021",
+   "name": "Plate 2 x 3",
+   "kind": "plate",
+   "w": 2,
+   "d": 3,
+   "h": 1
+  },
+  {
+   "id": "3020",
+   "name": "Plate 2 x 4",
+   "kind": "plate",
+   "w": 2,
+   "d": 4,
+   "h": 1
+  },
+  {
+   "id": "3795",
+   "name": "Plate 2 x 6",
+   "kind": "plate",
+   "w": 2,
+   "d": 6,
+   "h": 1
+  },
+  {
+   "id": "3034",
+   "name": "Plate 2 x 8",
+   "kind": "plate",
+   "w": 2,
+   "d": 8,
+   "h": 1
+  },
+  {
+   "id": "3031",
+   "name": "Plate 4 x 4",
+   "kind": "plate",
+   "w": 4,
+   "d": 4,
+   "h": 1
+  },
+  {
+   "id": "3032",
+   "name": "Plate 4 x 6",
+   "kind": "plate",
+   "w": 4,
+   "d": 6,
+   "h": 1
+  },
+  {
+   "id": "3958",
+   "name": "Plate 6 x 6",
+   "kind": "plate",
+   "w": 6,
+   "d": 6,
+   "h": 1
+  },
+  {
+   "id": "3036",
+   "name": "Plate 6 x 8",
+   "kind": "plate",
+   "w": 6,
+   "d": 8,
+   "h": 1
+  },
+  {
+   "id": "3070b",
+   "name": "Tile 1 x 1",
+   "kind": "tile",
+   "w": 1,
+   "d": 1,
+   "h": 1
+  },
+  {
+   "id": "3069b",
+   "name": "Tile 1 x 2",
+   "kind": "tile",
+   "w": 1,
+   "d": 2,
+   "h": 1
+  },
+  {
+   "id": "2431",
+   "name": "Tile 1 x 4",
+   "kind": "tile",
+   "w": 1,
+   "d": 4,
+   "h": 1
+  },
+  {
+   "id": "3068b",
+   "name": "Tile 2 x 2",
+   "kind": "tile",
+   "w": 2,
+   "d": 2,
+   "h": 1
+  },
+  {
+   "id": "3040",
+   "name": "Slope 45 2 x 1",
+   "kind": "slope",
+   "w": 1,
+   "d": 2,
+   "h": 3
+  },
+  {
+   "id": "3039",
+   "name": "Slope 45 2 x 2",
+   "kind": "slope",
+   "w": 2,
+   "d": 2,
+   "h": 3
+  },
+  {
+   "id": "3038",
+   "name": "Slope 45 2 x 3",
+   "kind": "slope",
+   "w": 3,
+   "d": 2,
+   "h": 3
+  },
+  {
+   "id": "3037",
+   "name": "Slope 45 2 x 4",
+   "kind": "slope",
+   "w": 4,
+   "d": 2,
+   "h": 3
+  },
+  {
+   "id": "6141",
+   "name": "Plate Round 1 x 1",
+   "kind": "round",
+   "base": "plate",
+   "w": 1,
+   "d": 1,
+   "h": 1
+  },
+  {
+   "id": "85861",
+   "name": "Plate Round 1 x 1 with Open Stud",
+   "kind": "round",
+   "base": "plate",
+   "w": 1,
+   "d": 1,
+   "h": 1
+  },
+  {
+   "id": "98138",
+   "name": "Tile Round 1 x 1",
+   "kind": "round",
+   "base": "tile",
+   "w": 1,
+   "d": 1,
+   "h": 1
+  },
+  {
+   "id": "3062b",
+   "name": "Brick Round 1 x 1",
+   "kind": "round",
+   "base": "brick",
+   "w": 1,
+   "d": 1,
+   "h": 3
+  },
+  {
+   "id": "4032a",
+   "name": "Plate Round 2 x 2",
+   "kind": "round",
+   "base": "plate",
+   "w": 2,
+   "d": 2,
+   "h": 1
+  },
+  {
+   "id": "14769",
+   "name": "Tile Round 2 x 2",
+   "kind": "round",
+   "base": "tile",
+   "w": 2,
+   "d": 2,
+   "h": 1
+  },
+  {
+   "id": "3941",
+   "name": "Brick Round 2 x 2",
+   "kind": "round",
+   "base": "brick",
+   "w": 2,
+   "d": 2,
+   "h": 3
+  }
+ ]
 }

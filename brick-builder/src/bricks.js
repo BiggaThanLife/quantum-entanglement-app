@@ -20,7 +20,7 @@ const COLORS = new Map(Object.entries({
   308: ['Dark Brown', '#352100'], 320: ['Dark Red', '#720e0f'], 321: ['Dark Azure', '#078bc9'],
   322: ['Medium Azure', '#36aebf'], 326: ['Yellowish Green', '#dfeea5'],
   378: ['Sand Green', '#a0bcac'], 379: ['Sand Blue', '#6074a1'],
-  41: ['Trans-Light Blue', '#aee9ef'], 47: ['Trans-Clear', '#fcfcfc'],
+  41: ['Trans-Light Blue', '#aee9ef'], 47: ['Trans-Clear', '#dcebf2'],
 }).map(([id, [name, hex]]) => [Number(id), { id: Number(id), name, hex }]));
 
 export function colorInfo(id) {
@@ -36,23 +36,36 @@ const PARTS = new Map();
 export const getPart = (id) => PARTS.get(String(id));
 export function registerPart(def) { PARTS.set(String(def.id), def); return def; }
 
-// Work out a part's shape from its catalogue name ("Brick 1 x 2 x 2", "Plate 6 x 8",
-// "Slope 45° 2 x 2", "Tile 1 x 2 with Groove"). Anything else becomes a "special"
-// stand-in so a set still imports completely.
+// Work out a part's shape from its catalogue name ("Brick 1 x 2 x 2", "Plate Round 1 x 1",
+// "Tile Round 1 x 1 with Bee Print", "Plant, Fern", "Bar 4L"...). Families that share a
+// shape get a matching generated model; anything unrecognised becomes a plain stand-in.
 export function partFromName(id, name) {
-  const n = name.replace(/°/g, ' ').replace(/\s+/g, ' ');
-  let m = n.match(/^(Brick|Plate|Tile)(?: Round)? (\d+) x (\d+)(?: x (\d+))?/i);
-  if (m) {
-    const kind = m[1].toLowerCase(), w = +m[2], d = +m[3];
-    let h = kind === 'brick' ? 3 : 1;
-    if (kind === 'brick' && m[4]) h = 3 * +m[4];
-    return { id, name, kind, w: Math.min(w, d), d: Math.max(w, d), h };
+  const n = name.replace(/°/g, ' ').replace(/\s+/g, ' ').trim();
+  const dm = n.match(/(\d+) x (\d+)(?: x ((?:\d+ )?\d+\/\d+|\d+))?/);
+  const a = dm ? +dm[1] : 1, b = dm ? +dm[2] : 1;
+  const bricksH = dm?.[3] ? dm[3].split(' ').reduce((sum, t) => sum + (t.includes('/') ? t.split('/')[0] / t.split('/')[1] : +t), 0) : null;
+  const clamp = x => Math.max(1, Math.min(x, 16));
+  const W = clamp(Math.min(a, b)), D = clamp(Math.max(a, b));
+  const base = /^(Tile|Wedge Tile)\b/i.test(n) ? 'tile' : /^(Plate|Wedge Plate|Hinge Plate|Bracket)\b/i.test(n) ? 'plate' : 'brick';
+  const H = base === 'brick' ? Math.max(1, Math.round(3 * (bricksH ?? 1))) : 1;
+  const P = (kind, extra) => ({ id, name, kind, w: W, d: D, h: H, ...extra });
+
+  if (/^(Plant|Flower)\b|^Plant,/i.test(n) && !/Pot\b/i.test(n)) return { id, name, kind: 'plant', w: 1, d: 1, h: 3 };
+  if (/^Cone\b/i.test(n)) return P('cone', { h: Math.max(3, H) });
+  if (/^(Bar\b|Technic Axle|Technic Pin)|Hilt|Lightsaber/i.test(n)) {
+    const L = +(n.match(/(\d+)L\b/)?.[1] || n.match(/Axle (\d+)/)?.[1] || 2);
+    return { id, name, kind: 'rod', w: 1, d: clamp(Math.min(L, 12)), h: 1 };
   }
-  m = n.match(/^Slope(?: \d+)? (\d+) x (\d+)/i);
-  if (m && !/inverted|curved/i.test(n)) return { id, name, kind: 'slope', w: +m[2], d: Math.max(2, +m[1]), h: 3 };
-  m = n.match(/(\d+) x (\d+)/);
-  const w = m ? Math.min(+m[1], 6) : 1, d = m ? Math.min(+m[2], 8) : 1;
-  return { id, name, kind: 'special', w: Math.min(w, d), d: Math.max(w, d), h: 3 };
+  if (/^(Panel|Window|Glass for|Door|Fence)\b/i.test(n)) return P('panel');
+  if (/^Slope(?: \d+)? (\d+) x (\d+)/i.test(n) && !/inverted|curved/i.test(n)) {
+    const m = n.match(/^Slope(?: \d+)? (\d+) x (\d+)/i);
+    return { id, name, kind: 'slope', w: +m[2], d: Math.max(2, +m[1]), h: 3 };
+  }
+  if (/^(Plate|Tile|Brick)\b/i.test(n) && /\bRound\b/i.test(n) && /Corner|Quarter/i.test(n)) return P('quarter', { base });
+  if (/^(Plate|Tile|Brick)\b/i.test(n) && /\bRound\b/i.test(n) && W === D) return P('round', { base });
+  if (/^(Brick (Sloped|Curved|Wedged)|Slope Curved)/i.test(n) && D >= 2) return P('slope', { h: Math.max(H, 2) });
+  if (dm && /^(Brick|Plate|Tile|Wedge Plate|Wedge Tile|Hinge Plate|Hinge Brick|Technic Brick|Bracket)\b/i.test(n)) return P(base);
+  return { id, name, kind: 'special', w: Math.min(W, 6), d: Math.min(D, 8), h: 3 };
 }
 
 export async function loadCatalog() {
@@ -115,24 +128,73 @@ function slopeGeo(w, h, d) {
   return g.toNonIndexed();
 }
 
+// Merge pieces of geometry made by different three.js helpers into one.
+const fuse = list => mergeGeometries(list.map(g => { if (g.index) g = g.toNonIndexed(); g.deleteAttribute('uv'); return g; }));
+function studsWithin(w, d, top, keep = () => true) {
+  const out = [];
+  for (let i = 0; i < w; i++) for (let j = 0; j < d; j++) if (keep(i + 0.5, j + 0.5)) out.push(studGeo(i + 0.5, top, j + 0.5));
+  return out;
+}
+
 function procedural(p) {
-  const h = p.h * PLATE, parts = [];
-  if (p.kind === 'slope') {
-    parts.push(slopeGeo(p.w, h, p.d));
-    for (let i = 0; i < p.w; i++) parts.push(studGeo(i + 0.5, h, 0.5).toNonIndexed());
-    return mergeGeometries(parts.map(g => { g.deleteAttribute('uv'); return g; }));
+  const h = p.h * PLATE, w = p.w, d = p.d, parts = [];
+  switch (p.kind) {
+    case 'slope':
+      parts.push(slopeGeo(w, h, d), ...studsWithin(w, 1, h));
+      break;
+    case 'round': { // a cylinder; studs inside its circle (tiles are smooth)
+      const r = w / 2 - GAP / 2, g = new THREE.CylinderGeometry(r, r, h - 0.005, 28);
+      g.translate(w / 2, h / 2, d / 2); parts.push(g);
+      if (p.base !== 'tile') parts.push(...studsWithin(w, d, h, (x, z) => Math.hypot(x - w / 2, z - d / 2) <= r - 0.25 || w === 1));
+      break;
+    }
+    case 'quarter': { // quarter circle, its corner at the origin
+      const r = w - GAP, s = new THREE.Shape();
+      s.moveTo(0, 0); s.lineTo(r, 0); s.absarc(0, 0, r, 0, Math.PI / 2, false); s.lineTo(0, 0);
+      const g = new THREE.ExtrudeGeometry(s, { depth: h - 0.005, bevelEnabled: false, curveSegments: 16 });
+      g.rotateX(Math.PI / 2); g.translate(GAP / 2, h, GAP / 2); parts.push(g);
+      if (p.base !== 'tile') parts.push(...studsWithin(w, d, h, (x, z) => Math.hypot(x, z) <= r - 0.3));
+      break;
+    }
+    case 'plant': { // stem on a round 1x1 plate, with a few leaves fanning out
+      const base = new THREE.CylinderGeometry(0.42, 0.42, PLATE, 16); base.translate(0.5, PLATE / 2, 0.5); parts.push(base);
+      for (let i = 0; i < 5; i++) {
+        const leaf = new THREE.SphereGeometry(0.5, 8, 6);
+        leaf.scale(0.22, 0.75, 0.08); leaf.rotateZ(0.65); leaf.rotateY(i * 1.25);
+        leaf.translate(0.5, PLATE + 0.55, 0.5); parts.push(leaf);
+      }
+      break;
+    }
+    case 'cone': {
+      const g = new THREE.CylinderGeometry(w * 0.22, w / 2 - GAP, h - 0.005, 24);
+      g.translate(w / 2, h / 2, d / 2); parts.push(g, studGeo(w / 2, h, d / 2));
+      break;
+    }
+    case 'rod': { // bar, axle or pin lying along its length
+      const g = new THREE.CylinderGeometry(0.16, 0.16, d - 0.1, 12);
+      g.rotateX(Math.PI / 2); g.translate(0.5, 0.2, d / 2); parts.push(g);
+      break;
+    }
+    case 'panel': { // a thin wall along the long side on a low ledge
+      const wall = new THREE.BoxGeometry(0.22, h - 0.005, d - GAP); wall.translate(w / 2, h / 2, d / 2);
+      const ledge = boxGeo(w, PLATE * 0.5, d);
+      parts.push(wall, ledge);
+      break;
+    }
+    default: {
+      parts.push(boxGeo(w, h, d));
+      if (p.kind !== 'tile') parts.push(...studsWithin(w, p.kind === 'special' ? Math.min(d, 1) : d, h));
+    }
   }
-  parts.push(boxGeo(p.w, h, p.d));
-  if (p.kind !== 'tile') {
-    const rows = p.kind === 'special' ? Math.min(p.d, 1) : p.d;
-    for (let i = 0; i < p.w; i++) for (let j = 0; j < rows; j++) parts.push(studGeo(i + 0.5, h, j + 0.5));
-  }
-  return mergeGeometries(parts);
+  return fuse(parts);
 }
 
 export function geometryFor(partId) {
   const id = String(partId);
   if (glbGeo.has(id)) return glbGeo.get(id);
+  // printed variants ("98138pr0428") and old letter suffixes share the plain part's Blender model
+  const plain = id.replace(/pr\d+.*$/, '');
+  for (const alt of [plain, plain.replace(/[a-z]$/, ''), plain + 'a', plain + 'b']) if (alt !== id && glbGeo.has(alt)) return glbGeo.get(alt);
   if (!geoCache.has(id)) geoCache.set(id, procedural(getPart(id) || partFromName(id, id)));
   return geoCache.get(id);
 }
@@ -144,7 +206,7 @@ export function materialFor(colorId, opts = {}) {
     const c = colorInfo(colorId), trans = isTrans(colorId);
     matCache.set(key, new THREE.MeshStandardMaterial({
       color: c.hex, roughness: 0.32, metalness: 0,
-      transparent: opts.ghost || trans, opacity: opts.ghost ? 0.38 : trans ? 0.6 : 1,
+      transparent: opts.ghost || trans, opacity: opts.ghost ? 0.38 : trans ? 0.55 : 1,
       depthWrite: !opts.ghost,
     }));
   }
