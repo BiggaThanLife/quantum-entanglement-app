@@ -99,3 +99,21 @@ dialog::backdrop { background: rgba(0,0,0,.55); }
 #dlgBody > button[value=delete] { color: #ff8b8b; }
 #dlgBody .acts button { color: var(--ink); }
 #dlgBody .acts button.primary { color: #222; }
+
+.pill { border: 0; border-radius: 21px; height: 42px; padding: 0 14px; background: rgba(255,255,255,.12); font-weight: 600; }
+.pill.on { background: var(--accent); color: #222; }
+#manual { position: fixed; z-index: 7; left: 0; right: 0; top: calc(var(--safe-t) + 60px); height: 52vh;
+  display: flex; flex-direction: column; background: #20272f; box-shadow: 0 10px 30px rgba(0,0,0,.5); border-radius: 0 0 18px 18px; }
+#manual .mbar { display: flex; gap: 6px; padding: 6px 8px; align-items: center; }
+#manual .mbar button { border: 0; border-radius: 12px; min-width: 44px; height: 40px; background: rgba(255,255,255,.12); color: var(--ink); font: inherit; font-size: 20px; }
+#manual .mbar .pg { flex: 1; font-size: 15px; font-weight: 600; }
+#manual .mbar .pg input { width: 5em; font: inherit; font-size: 16px; text-align: center; border-radius: 8px; border: 1px solid #44556a; background: #1b2531; color: var(--ink); padding: 4px; }
+#manual .mbar .txt { font-size: 14px; font-weight: 600; padding: 0 12px; }
+#manual .mview { flex: 1; min-height: 0; overflow: auto; display: grid; place-items: center; touch-action: pan-y pinch-zoom; }
+#manual .mview.zoomed { place-items: start; touch-action: pan-x pan-y pinch-zoom; }
+#manual canvas { background: #fff; border-radius: 4px; }
+#manual .mempty { text-align: center; padding: 16px; color: var(--mute); }
+#manual .mempty .btn { width: auto; display: inline-block; padding: 12px 18px; margin: 8px 0; }
+#manual .mempty small { display: block; }
+#manual .mgrip { height: 22px; display: grid; place-items: center; cursor: ns-resize; touch-action: none; }
+#manual .mgrip i { width: 54px; height: 5px; border-radius: 3px; background: rgba(255,255,255,.35); }

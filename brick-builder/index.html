@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#1d2733">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>Brick Builder</title>
-<meta name="claude:search" content="A 3D phone game about toy building bricks. Sort a tumbling, physics-driven pile of colourful bricks into colour bins, then build a little tower or a garden cottage step by step by tapping see-through ghost pieces, or free-build on a baseplate. Sets can also be imported from an instruction-manual PDF or a parts-list CSV.">
+<meta name="claude:search" content="A 3D phone game about toy building bricks. Sort a tumbling, physics-driven pile of colourful bricks into colour bins, then build a little tower or a garden cottage step by step by tapping see-through ghost pieces, or free-build on a baseplate, with the set's instruction manual open above the model. Sets can also be imported from an instruction-manual PDF or a parts-list CSV.">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="assets/icon.svg">
 <link rel="stylesheet" href="style.css">
@@ -24,6 +24,7 @@
 <header id="top" hidden>
   <button id="back" class="icon" aria-label="Back">‹</button>
   <div class="titles"><div id="title"></div><div id="status"></div></div>
+  <button id="manualBtn" class="pill">Manual</button>
   <button id="menu" class="icon" aria-label="Options">⋯</button>
 </header>
 <div id="callout" hidden></div>

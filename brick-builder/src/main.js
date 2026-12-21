@@ -4,6 +4,7 @@ import { allSets, inventoryOf, pieceCount, getProgress, saveProgress, resetProgr
 import { startSort } from './sort.js';
 import { startBuild } from './build.js';
 import * as imp from './importer.js';
+import { initManual, toggleManual, closeManual, saveManual, deleteManual } from './manual.js';
 
 const $ = s => document.querySelector(s);
 const home = $('#home'), top = $('#top'), bottom = $('#bottom'), callout = $('#callout'), toastEl = $('#toast');
@@ -29,6 +30,7 @@ function progressOf(set) {
   return 0.5 + 0.5 * (p.step || 0) / set.steps.length;
 }
 function renderHome() {
+  closeManual();
   cleanup?.(); cleanup = null; current = null;
   top.hidden = bottom.hidden = callout.hidden = true;
   home.hidden = false;
@@ -84,6 +86,7 @@ function openSet(set) {
 }
 
 $('#back').onclick = renderHome;
+$('#manualBtn').onclick = () => current && toggleManual(current.id);
 $('#menu').onclick = () => {
   if (!current) return;
   const set = current, prog = getProgress(set.id) || {};
@@ -96,7 +99,7 @@ $('#menu').onclick = () => {
     if (v === 'skip') { prog.phase = 'build'; prog.sorted = []; saveProgress(set.id, prog); openSet(set); }
     if (v === 'mode') { prog.freeBuild = !prog.freeBuild; saveProgress(set.id, prog); openSet(set); }
     if (v === 'reset') ask('Reset all progress for this set?').then(ok => { if (ok) { resetProgress(set.id); openSet(set); } });
-    if (v === 'delete') ask('Delete this imported set?').then(ok => { if (ok) { deleteImportedSet(set.id); renderHome(); } });
+    if (v === 'delete') ask('Delete this imported set?').then(ok => { if (ok) { deleteImportedSet(set.id); deleteManual(set.id); renderHome(); } });
   });
 };
 
@@ -131,7 +134,14 @@ function offerSave(d, data) {
   d.extra.innerHTML = `<p><b>${esc(set.name)}</b>: ${set.blurb}</p>${previewInventory(set.inventory)}
     ${set.parts.some(p => p.kind === 'special') ? '<small>Pieces that are not plain bricks, plates, tiles or slopes show as simple stand-in blocks for now.</small>' : ''}`;
   d.acts.innerHTML = '<button value="">Cancel</button><button value="save" class="primary">Add set</button>';
-  dlg.onclose = () => { if (dlg.returnValue === 'save') { saveImportedSet(set); renderHome(); toast('Set added'); } };
+  dlg.onclose = async () => {
+    if (dlg.returnValue !== 'save') return;
+    saveImportedSet(set);
+    // keep the manual, so it can be read while building
+    const kept = data.pdf ? await saveManual(set.id, data.pdf) : true;
+    renderHome();
+    toast(kept ? 'Set added' : 'Set added (the manual could not be stored on this browser)');
+  };
 }
 const needKey = (d) => {
   d.log('This step needs a free Rebrickable API key (rebrickable.com → Account → Settings → API).');
@@ -177,6 +187,7 @@ $('#pdfIn').onchange = async (e) => {
           d2.log(`Looking up ${r.elements.length} elements (about one a second)…`);
           data = { ...(await imp.setFromElements(r.elements, d2.log)), name, source: `manual ${file.name}` };
         } else { d2.log('Nothing to look up: enter the set number.'); return; }
+        data.pdf = file;
         offerSave(d2, data);
       } catch (err) { d2.log('Failed: ' + err.message); }
     };
@@ -222,6 +233,7 @@ $('#keyBtn').onclick = keyDialog;
 // ---------- boot ----------
 (async () => {
   initStage($('#view'));
+  initManual({ toast });
   window.__bb = { stage: (await import('./stage.js')).stage }; // handle for automated play-testing
   await loadCatalog();
   const n = await loadBlenderModels();
