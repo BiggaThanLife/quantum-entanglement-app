@@ -64,7 +64,7 @@ export function startBuild({ set, prog, ui, onExit }) {
   floor.rotation.x = -Math.PI / 2; floor.position.set(center.x, -0.01, center.z); floor.receiveShadow = true;
   scene.add(floor);
   let base = null;
-  const occ = new Map(); // free build: "x,z" -> top in plates
+  const occ = new Map(); // free build: "x,y,z" (plates) -> index in placedFree
   if (!guided) {
     const n = size.x;
     base = new THREE.Group();
@@ -184,21 +184,70 @@ export function startBuild({ set, prog, ui, onExit }) {
   }
 
   // =============== free ===============
+  // Real 3D placement: pieces sit at the level you tap (or nudge with ▲/▼).
+  // If something is in the way, Place slides the new piece underneath and
+  // lifts the blocking pieces (and everything resting on them).
   let preview = null, previewRot = 0;
   const placedFree = prog.free || [];
-  const topAt = (x, z) => occ.get(x + ',' + z) ?? 1;
-  function markOcc(b) {
-    const p = partOf(b.p), { fw, fd } = footprint(p, b.r);
-    for (let x = b.x; x < b.x + fw; x++) for (let z = b.z; z < b.z + fd; z++) occ.set(x + ',' + z, b.y + p.h);
+  const cellsOf = (b, dy = 0) => {
+    const p = partOf(b.p), { fw, fd } = footprint(p, b.r), out = [];
+    for (let x = b.x; x < b.x + fw; x++) for (let z = b.z; z < b.z + fd; z++)
+      for (let y = b.y + dy; y < b.y + dy + p.h; y++) out.push(x + ',' + y + ',' + z);
+    return out;
+  };
+  function rebuildOcc() { occ.clear(); placedFree.forEach((b, i) => cellsOf(b).forEach(k => occ.set(k, i))); }
+  const overlapXZ = (a, b) => {
+    const fa = footprint(partOf(a.p), a.r), fb = footprint(partOf(b.p), b.r);
+    return a.x < b.x + fb.fw && b.x < a.x + fa.fw && a.z < b.z + fb.fd && b.z < a.z + fa.fd;
+  };
+  // Which placed pieces must move, and by how much, for b to fit. null = no room.
+  function liftPlan(b) {
+    const hits = new Set(cellsOf(b).map(k => occ.get(k)).filter(i => i !== undefined));
+    if (!hits.size) return { ids: [], dy: 0 };
+    const top = b.y + partOf(b.p).h;
+    let dy = 0, minY = Infinity;
+    hits.forEach(i => { dy = Math.max(dy, top - placedFree[i].y); minY = Math.min(minY, placedFree[i].y); });
+    const lifted = new Set(hits);
+    for (let grew = true; grew;) {
+      grew = false;
+      const liftedCells = new Set();
+      lifted.forEach(i => cellsOf(placedFree[i], dy).forEach(k => liftedCells.add(k)));
+      placedFree.forEach((q, i) => {
+        if (lifted.has(i) || q.y < minY) return;
+        const rests = [...lifted].some(l => { const L = placedFree[l]; return q.y === L.y + partOf(L.p).h && overlapXZ(q, L); });
+        if (rests || cellsOf(q).some(k => liftedCells.has(k))) { lifted.add(i); grew = true; }
+      });
+    }
+    // final check: nothing lifted may land inside the new piece or an unmoved one
+    const mine = new Set(cellsOf(b));
+    for (const i of lifted) for (const k of cellsOf(placedFree[i], dy)) {
+      if (mine.has(k)) return null;
+      const o = occ.get(k); if (o !== undefined && !lifted.has(o)) return null;
+    }
+    return { ids: [...lifted].sort((a, c) => a - c), dy };
   }
-  function rebuildOcc() { occ.clear(); placedFree.forEach(markOcc); }
-  function candidate(point) {
+  function moveBy(ids, dy) {
+    ids.forEach(i => {
+      const q = placedFree[i]; q.y += dy;
+      const g = solid.children.find(o => o.userData.b === q);
+      if (g) { const k = anims.findIndex(a => a.g === g); if (k >= 0) anims.splice(k, 1); placeAt(g, q.x, q.y, q.z); }
+    });
+  }
+  const pieceOf = (o) => { for (; o; o = o.parent) if (o.userData && o.userData.b && o.parent === solid) return o.userData.b; return null; };
+  // Level (in plates) a new piece of height h should sit at for this tap.
+  function levelFor(hit, h) {
+    const q = pieceOf(hit.object);
+    if (!q) return 1;                                   // the baseplate
+    const n = hit.face ? hit.face.normal.clone().transformDirection(hit.object.matrixWorld) : new THREE.Vector3(0, 1, 0);
+    if (n.y > 0.5) return q.y + partOf(q.p).h;          // on top of it
+    if (n.y < -0.5) return Math.max(1, q.y - h);        // tapped its underside: go under
+    return q.y;                                         // tapped a side: same level, beside it
+  }
+  function candidate(point, y) {
     const it = inv.get(selected), p = partOf(it.p), { fw, fd } = footprint(p, previewRot), n = size.x;
     const x = THREE.MathUtils.clamp(Math.round(point.x - fw / 2), 0, n - fw);
     const z = THREE.MathUtils.clamp(Math.round(point.z - fd / 2), 0, n - fd);
-    let y = 1;
-    for (let i = x; i < x + fw; i++) for (let j = z; j < z + fd; j++) y = Math.max(y, topAt(i, j));
-    return { p: it.p, c: it.c, x, y, z, r: previewRot };
+    return { p: it.p, c: it.c, x, y: Math.max(1, y), z, r: previewRot };
   }
   function showPreview(b) {
     if (preview) scene.remove(preview);
@@ -207,23 +256,47 @@ export function startBuild({ set, prog, ui, onExit }) {
     preview.userData.b = b;
     scene.add(preview);
     tools.querySelector('[data-a=place]').disabled = false;
+    tools.querySelector('[data-a=down]').disabled = b.y <= 1;
+    tools.querySelector('[data-a=up]').disabled = false;
+    const plan = liftPlan(b);
+    ui.callout(!plan ? `<span class="grow">No room there. Try another spot or level.</span>`
+      : plan.ids.length ? `<span class="grow"><b>Place</b> slides it underneath and lifts ${plan.ids.length} piece${plan.ids.length > 1 ? 's' : ''} above it.</span>`
+      : `<span class="grow">Use <b>▲ ▼</b> to change the level, then <b>Place</b>.</span>`);
   }
-  function clearPreview() { if (preview) scene.remove(preview); preview = null; const pb = tools.querySelector('[data-a=place]'); if (pb) pb.disabled = true; }
+  function clearPreview() {
+    if (preview) scene.remove(preview); preview = null;
+    tools.querySelectorAll('[data-a=place],[data-a=up],[data-a=down]').forEach(b => b.disabled = true);
+  }
   function freeTools() {
     ui.status(`Free build · ${placedFree.length} placed`);
-    ui.callout(selected ? `<span class="grow">Tap the plate where the piece should go, then <b>Place</b>.</span>`
+    ui.callout(selected ? `<span class="grow">Tap where the piece should go. Tap underneath a piece, or use <b>▼</b>, to slide it under.</span>`
       : `<span class="grow">Pick a piece from the tray.</span>`);
-    tools.innerHTML = '<button data-a="rot">⟳ Rotate</button><button data-a="undo">↶ Undo</button><button data-a="place" class="primary" disabled>Place</button>';
+    tools.innerHTML = '<button data-a="rot">⟳</button><button data-a="up" disabled>▲</button><button data-a="down" disabled>▼</button><button data-a="undo">↶ Undo</button><button data-a="place" class="primary" disabled>Place</button>';
     tools.querySelector('[data-a=undo]').disabled = !placedFree.length;
+  }
+  function nudge(dy) {
+    if (!preview) return;
+    const b = { ...preview.userData.b, y: Math.max(1, preview.userData.b.y + dy) };
+    showPreview(b);
   }
   function placeFree() {
     if (!preview) return;
     const b = preview.userData.b;
+    const plan = liftPlan(b);
+    if (!plan) { sound('bad'); ui.toast('No room there'); return; }
     clearPreview();
-    placedFree.push(b); markOcc(b); use(b.p, b.c); addSolid(b, true); sound('snap');
+    if (plan.ids.length) { moveBy(plan.ids, plan.dy); b.lift = plan; ui.toast(`Lifted ${plan.ids.length} piece${plan.ids.length > 1 ? 's' : ''} to fit it under`); }
+    placedFree.push(b); use(b.p, b.c); addSolid(b, true); rebuildOcc(); sound('snap');
     prog.free = placedFree; ui.save();
     if (left(selected) <= 0) selected = null;
     renderTray(); freeTools();
+  }
+  function undoFree() {
+    const b = placedFree.pop(); if (!b) return;
+    const g = solid.children.find(o => o.userData.b === b); if (g) solid.remove(g);
+    if (b.lift) moveBy(b.lift.ids, -b.lift.dy);
+    used.set(key(b.p, b.c), used.get(key(b.p, b.c)) - 1);
+    rebuildOcc(); prog.free = placedFree; ui.save(); renderTray(); freeTools();
   }
 
   function onSelect() {
@@ -249,14 +322,11 @@ export function startBuild({ set, prog, ui, onExit }) {
       ui.ask('Take the model apart and start the build again?').then(ok => { if (ok) { prog.step = 0; prog.stepPlaced = []; ui.save(); ui.reopen(); } });
     } else if (a === 'free') { prog.freeBuild = true; prog.free = []; ui.save(); ui.reopen(); }
     else if (a === 'exit') onExit();
-    else if (a === 'rot') { previewRot = (previewRot + 1) % 4; if (preview) { const b = preview.userData.b; showPreview(candidate(new THREE.Vector3(b.x + 0.5, 0, b.z + 0.5))); } }
+    else if (a === 'rot') { previewRot = (previewRot + 1) % 4; if (preview) { const b = preview.userData.b; showPreview(candidate(new THREE.Vector3(b.x + 0.5, 0, b.z + 0.5), b.y)); } }
+    else if (a === 'up') nudge(1);
+    else if (a === 'down') nudge(-1);
     else if (a === 'place') placeFree();
-    else if (a === 'undo') {
-      const b = placedFree.pop(); if (!b) return;
-      const g = solid.children.find(o => o.userData.b === b); if (g) solid.remove(g);
-      used.set(key(b.p, b.c), used.get(key(b.p, b.c)) - 1);
-      rebuildOcc(); prog.free = placedFree; ui.save(); renderTray(); freeTools();
-    }
+    else if (a === 'undo') undoFree();
   });
 
   // taps on the 3D view (drags orbit the camera)
@@ -280,7 +350,17 @@ export function startBuild({ set, prog, ui, onExit }) {
       const hit = pick(e.clientX, e.clientY, targets)[0];
       if (!hit) return;
       if (preview && isIn(hit.object, preview)) { placeFree(); return; }
-      showPreview(candidate(hit.point));
+      const h = partOf(inv.get(selected).p).h;
+      const pt = hit.point.clone();
+      if (hit.face && pieceOf(hit.object)) {   // side tap: step out beside the piece
+        const nrm = hit.face.normal.clone().transformDirection(hit.object.matrixWorld);
+        if (Math.abs(nrm.y) < 0.5) {
+          const { fw, fd } = footprint(partOf(inv.get(selected).p), previewRot);
+          nrm.setY(0).normalize();
+          pt.x += nrm.x * (fw / 2 + 0.01); pt.z += nrm.z * (fd / 2 + 0.01);
+        }
+      }
+      showPreview(candidate(pt, levelFor(hit, h)));
     }
   };
   const isIn = (o, root) => { for (; o; o = o.parent) if (o === root) return true; return false; };
