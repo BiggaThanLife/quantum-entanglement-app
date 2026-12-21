@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#1d2733">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Brick Builder</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="assets/icon.svg">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">
+{ "imports": {
+  "three": "./vendor/three/three.module.js",
+  "three/addons/": "./vendor/three/addons/"
+} }
+</script>
+</head>
+<body>
+<canvas id="view"></canvas>
+
+<header id="top" hidden>
+  <button id="back" class="icon" aria-label="Back">‹</button>
+  <div class="titles"><div id="title"></div><div id="status"></div></div>
+  <button id="menu" class="icon" aria-label="Options">⋯</button>
+</header>
+<div id="callout" hidden></div>
+<footer id="bottom" hidden></footer>
+<div id="toast" hidden></div>
+
+<main id="home">
+  <h1>Brick Builder</h1>
+  <p class="sub">Sort the pile, then build the set.</p>
+  <section id="setlist"></section>
+  <section class="imports">
+    <h2>Add a set</h2>
+    <label class="btn">Instruction manual (PDF)<input type="file" id="pdfIn" accept="application/pdf" hidden></label>
+    <label class="btn ghost">Parts list (Rebrickable CSV)<input type="file" id="csvIn" accept=".csv,text/csv" hidden></label>
+    <button class="btn ghost" id="setNumBtn">By set number</button>
+    <button class="linkish" id="keyBtn">Rebrickable API key…</button>
+  </section>
+  <p id="loading" class="sub">Loading Blender bricks…</p>
+</main>
+
+<dialog id="dlg"><form method="dialog" id="dlgBody"></form></dialog>
+
+<script type="module" src="src/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,269 @@
+// Phase 2: build. Sets with instructions are built step by step: pick the right piece
+// from the sorted tray and tap its see-through ghost. Sets without instructions
+// (imported from a parts list) open in free build: tap the baseplate to drop pieces.
+import * as THREE from 'three';
+import { stage, newScene, enableOrbit, pick, sound } from './stage.js';
+import { makePiece, placeAt, materialFor, footprint, getPart, partFromName, colorInfo, thumbnail, PLATE } from './bricks.js';
+import { inventoryOf } from './sets.js';
+
+const partOf = id => getPart(id) || partFromName(id, id);
+const key = (p, c) => p + '/' + c;
+
+export function startBuild({ set, prog, ui, onExit }) {
+  const scene = newScene(0x2b3a4a);
+  const guided = !!set.steps?.length && !prog.freeBuild;
+  const solid = new THREE.Group(); scene.add(solid);
+  const ghosts = new THREE.Group(); scene.add(ghosts);
+  const anims = [];
+  let selected = null;
+
+  // ---- inventory bookkeeping ----
+  const inv = new Map(inventoryOf(set).map(i => [key(i.p, i.c), { p: i.p, c: Number(i.c), qty: i.qty }]));
+  const used = new Map();
+  const use = (p, c, n = 1) => used.set(key(p, c), (used.get(key(p, c)) || 0) + n);
+  const left = k => inv.get(k).qty - (used.get(k) || 0);
+
+  function addSolid(b, animate) {
+    const g = makePiece(b.p, b.c, { rot: b.r });
+    placeAt(g, b.x, b.y, b.z);
+    g.userData.b = b;
+    solid.add(g);
+    if (animate) { const y = g.position.y; g.position.y += 3; anims.push({ g, y, t: 0 }); }
+    return g;
+  }
+  stage.onFrame = (t) => {
+    for (let i = anims.length - 1; i >= 0; i--) {
+      const a = anims[i]; a.t = Math.min(1, a.t + 0.12);
+      a.g.position.y = a.y + 3 * (1 - a.t) ** 2;
+      if (a.t >= 1) anims.splice(i, 1);
+    }
+    const pulse = 0.25 + 0.2 * Math.sin(t / 180);
+    ghosts.children.forEach(g => {
+      const m = g.children[0].material;
+      if (g.userData.match) m.opacity = pulse + 0.2;
+    });
+  };
+
+  // ---- ground ----
+  let extent;
+  if (guided) {
+    const box = new THREE.Box3();
+    for (const step of set.steps) for (const b of step) {
+      const { fw, fd } = footprint(partOf(b.p), b.r);
+      box.expandByPoint(new THREE.Vector3(b.x, b.y * PLATE, b.z));
+      box.expandByPoint(new THREE.Vector3(b.x + fw, (b.y + partOf(b.p).h) * PLATE, b.z + fd));
+    }
+    extent = box;
+  } else {
+    const n = Math.max(16, Math.min(32, Math.ceil(Math.sqrt([...inv.values()].reduce((s, i) => s + i.qty, 0)) * 2.2 / 2) * 2));
+    extent = new THREE.Box3(new THREE.Vector3(0, 0, 0), new THREE.Vector3(n, 4, n));
+  }
+  const size = extent.getSize(new THREE.Vector3()), center = extent.getCenter(new THREE.Vector3());
+  const floor = new THREE.Mesh(new THREE.CircleGeometry(Math.max(size.x, size.z) * 1.4 + 6, 48),
+    new THREE.MeshStandardMaterial({ color: 0x3b4d60, roughness: 0.9 }));
+  floor.rotation.x = -Math.PI / 2; floor.position.set(center.x, -0.01, center.z); floor.receiveShadow = true;
+  scene.add(floor);
+  let base = null;
+  const occ = new Map(); // free build: "x,z" -> top in plates
+  if (!guided) {
+    const n = size.x;
+    base = new THREE.Group();
+    // a baseplate made of the same procedural plate geometry, outside the set's inventory
+    for (let x = 0; x < n; x += 8) for (let z = 0; z < n; z += 8) {
+      const g = makePiece('Plate 8 x 8', 2); placeAt(g, x, 0, z); base.add(g);
+    }
+    scene.add(base);
+  }
+  // fit the model's bounding sphere into the narrower field of view (phones are tall)
+  const cam = stage.camera, radius = size.length() / 2 + 1;
+  const vfov = THREE.MathUtils.degToRad(cam.fov), hfov = 2 * Math.atan(Math.tan(vfov / 2) * cam.aspect);
+  const camDist = radius / Math.sin(Math.min(vfov * 0.7, hfov) / 2);
+  cam.position.copy(center).add(new THREE.Vector3(0.55, 0.65, 0.85).normalize().multiplyScalar(camDist));
+  const controls = enableOrbit(center);
+  stage.sun.position.set(center.x + 10, 30, center.z + 14);
+  stage.sun.target.position.copy(center);
+
+  // ---- tray ----
+  ui.bottom.innerHTML = `<div class="row tray"></div><div class="tools"></div>`;
+  const tray = ui.bottom.querySelector('.tray'), tools = ui.bottom.querySelector('.tools');
+  function renderTray() {
+    tray.innerHTML = '';
+    const entries = [...inv.entries()].filter(([k]) => left(k) > 0)
+      .sort((a, b) => a[1].c - b[1].c || partOf(a[1].p).name.localeCompare(partOf(b[1].p).name));
+    for (const [k, it] of entries) {
+      const el = document.createElement('div');
+      el.className = 'bin' + (selected === k ? ' sel' : ''); el.dataset.k = k;
+      el.innerHTML = `<img src="${thumbnail(it.p, it.c)}" alt=""><div class="ct">×${left(k)}</div><div class="nm">${partOf(it.p).name}</div>`;
+      el.title = `${colorInfo(it.c).name} ${partOf(it.p).name}`;
+      el.addEventListener('click', () => { selected = selected === k ? null : k; onSelect(); });
+      tray.appendChild(el);
+    }
+    if (!entries.length) tray.innerHTML = '<div class="sub" style="margin:8px">Tray empty — every piece is used.</div>';
+  }
+
+  // =============== guided ===============
+  let step = prog.step || 0, placedNow = new Set(prog.stepPlaced || []);
+  function showStep() {
+    ghosts.clear();
+    if (step >= set.steps.length) {
+      ui.status('Complete!');
+      ui.callout(`<b class="grow">🎉 ${set.name} is built!</b>`);
+      controls.autoRotate = true; controls.autoRotateSpeed = 2;
+      tools.innerHTML = '<button data-a="free">Free build with the pieces</button><button data-a="exit" class="primary">Done</button>';
+      return;
+    }
+    set.steps[step].forEach((b, i) => {
+      if (placedNow.has(i)) return;
+      const g = makePiece(b.p, b.c, { rot: b.r, ghost: true });
+      placeAt(g, b.x, b.y, b.z);
+      g.userData.idx = i; g.userData.b = b;
+      ghosts.add(g);
+    });
+    ui.status(`Step ${step + 1} of ${set.steps.length}`);
+    const need = new Map();
+    set.steps[step].forEach((b, i) => {
+      const k = key(b.p, b.c), e = need.get(k) || { b, n: 0, done: 0 };
+      e.n++; if (placedNow.has(i)) e.done++;
+      need.set(k, e);
+    });
+    ui.callout([...need.values()].map(({ b, n, done }) =>
+      `<span class="need${done === n ? ' done' : ''}" title="${colorInfo(b.c).name} ${partOf(b.p).name}"><img src="${thumbnail(b.p, b.c)}" alt="">×${n - done}</span>`).join('')
+      + '<span class="grow"></span>');
+    tools.innerHTML = '<button data-a="hint">Hint</button><button data-a="restart">Restart build</button>';
+    onSelect();
+  }
+  function placeGhost(g) {
+    const { b, idx } = g.userData;
+    ghosts.remove(g);
+    placedNow.add(idx);
+    use(b.p, b.c);
+    addSolid(b, true);
+    sound('snap');
+    if (left(selected) <= 0 || !set.steps[step].some((s, i) => !placedNow.has(i) && key(s.p, s.c) === selected)) selected = null;
+    if (placedNow.size === set.steps[step].length) {
+      step++; placedNow = new Set();
+      if (step < set.steps.length) ui.toast(`Step ${step + 1}`); else { sound('win'); prog.phase = 'done'; }
+    }
+    prog.step = step; prog.stepPlaced = [...placedNow]; ui.save();
+    renderTray(); showStep();
+  }
+
+  // =============== free ===============
+  let preview = null, previewRot = 0;
+  const placedFree = prog.free || [];
+  const topAt = (x, z) => occ.get(x + ',' + z) ?? 1;
+  function markOcc(b) {
+    const p = partOf(b.p), { fw, fd } = footprint(p, b.r);
+    for (let x = b.x; x < b.x + fw; x++) for (let z = b.z; z < b.z + fd; z++) occ.set(x + ',' + z, b.y + p.h);
+  }
+  function rebuildOcc() { occ.clear(); placedFree.forEach(markOcc); }
+  function candidate(point) {
+    const it = inv.get(selected), p = partOf(it.p), { fw, fd } = footprint(p, previewRot), n = size.x;
+    const x = THREE.MathUtils.clamp(Math.round(point.x - fw / 2), 0, n - fw);
+    const z = THREE.MathUtils.clamp(Math.round(point.z - fd / 2), 0, n - fd);
+    let y = 1;
+    for (let i = x; i < x + fw; i++) for (let j = z; j < z + fd; j++) y = Math.max(y, topAt(i, j));
+    return { p: it.p, c: it.c, x, y, z, r: previewRot };
+  }
+  function showPreview(b) {
+    if (preview) scene.remove(preview);
+    preview = makePiece(b.p, b.c, { rot: b.r, ghost: true });
+    placeAt(preview, b.x, b.y, b.z);
+    preview.userData.b = b;
+    scene.add(preview);
+    tools.querySelector('[data-a=place]').disabled = false;
+  }
+  function clearPreview() { if (preview) scene.remove(preview); preview = null; const pb = tools.querySelector('[data-a=place]'); if (pb) pb.disabled = true; }
+  function freeTools() {
+    ui.status(`Free build · ${placedFree.length} placed`);
+    ui.callout(selected ? `<span class="grow">Tap the plate where the piece should go, then <b>Place</b>.</span>`
+      : `<span class="grow">Pick a piece from the tray.</span>`);
+    tools.innerHTML = '<button data-a="rot">⟳ Rotate</button><button data-a="undo">↶ Undo</button><button data-a="place" class="primary" disabled>Place</button>';
+    tools.querySelector('[data-a=undo]').disabled = !placedFree.length;
+  }
+  function placeFree() {
+    if (!preview) return;
+    const b = preview.userData.b;
+    clearPreview();
+    placedFree.push(b); markOcc(b); use(b.p, b.c); addSolid(b, true); sound('snap');
+    prog.free = placedFree; ui.save();
+    if (left(selected) <= 0) selected = null;
+    renderTray(); freeTools();
+  }
+
+  function onSelect() {
+    tray.querySelectorAll('.bin').forEach(el => el.classList.remove('sel'));
+    renderTray();
+    if (guided) {
+      ghosts.children.forEach(g => {
+        g.userData.match = selected && key(g.userData.b.p, g.userData.b.c) === selected;
+        const m = materialFor(g.userData.b.c, { ghost: true });
+        g.children[0].material = g.userData.match ? m.clone() : m;
+      });
+    } else { clearPreview(); freeTools(); }
+  }
+
+  tools.addEventListener('click', (e) => {
+    const a = e.target.closest('button')?.dataset.a;
+    if (a === 'hint') {
+      const g = ghosts.children[0]; if (!g) return;
+      selected = key(g.userData.b.p, g.userData.b.c); onSelect();
+      tray.querySelector('.sel')?.scrollIntoView({ inline: 'center', behavior: 'smooth' });
+      ui.toast(`${colorInfo(g.userData.b.c).name} ${partOf(g.userData.b.p).name}`);
+    } else if (a === 'restart') {
+      if (confirm('Take the model apart and start the build again?')) { prog.step = 0; prog.stepPlaced = []; ui.save(); ui.reopen(); }
+    } else if (a === 'free') { prog.freeBuild = true; prog.free = []; ui.save(); ui.reopen(); }
+    else if (a === 'exit') onExit();
+    else if (a === 'rot') { previewRot = (previewRot + 1) % 4; if (preview) { const b = preview.userData.b; showPreview(candidate(new THREE.Vector3(b.x + 0.5, 0, b.z + 0.5))); } }
+    else if (a === 'place') placeFree();
+    else if (a === 'undo') {
+      const b = placedFree.pop(); if (!b) return;
+      const g = solid.children.find(o => o.userData.b === b); if (g) solid.remove(g);
+      used.set(key(b.p, b.c), used.get(key(b.p, b.c)) - 1);
+      rebuildOcc(); prog.free = placedFree; ui.save(); renderTray(); freeTools();
+    }
+  });
+
+  // taps on the 3D view (drags orbit the camera)
+  let down = null;
+  const onDown = e => { down = { x: e.clientX, y: e.clientY }; };
+  const onUp = e => {
+    if (!down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 8) { down = null; return; }
+    down = null;
+    if (guided) {
+      const hit = pick(e.clientX, e.clientY, ghosts.children)[0];
+      if (!hit) return;
+      let g = hit.object; while (g.parent !== ghosts) g = g.parent;
+      const k = key(g.userData.b.p, g.userData.b.c);
+      if (selected === k) placeGhost(g);
+      else {
+        sound('bad');
+        ui.toast(selected ? 'Not that piece — look again' : `Find the ${colorInfo(g.userData.b.c).name} ${partOf(g.userData.b.p).name} in your tray`);
+      }
+    } else if (selected) {
+      const targets = [base, solid, ...(preview ? [preview] : [])];
+      const hit = pick(e.clientX, e.clientY, targets)[0];
+      if (!hit) return;
+      if (preview && isIn(hit.object, preview)) { placeFree(); return; }
+      showPreview(candidate(hit.point));
+    }
+  };
+  const isIn = (o, root) => { for (; o; o = o.parent) if (o === root) return true; return false; };
+  stage.canvas.addEventListener('pointerdown', onDown);
+  stage.canvas.addEventListener('pointerup', onUp);
+
+  // ---- restore saved progress ----
+  if (guided) {
+    for (let s = 0; s < Math.min(step, set.steps.length); s++) set.steps[s].forEach(b => { addSolid(b); use(b.p, b.c); });
+    if (step < set.steps.length) set.steps[step].forEach((b, i) => { if (placedNow.has(i)) { addSolid(b); use(b.p, b.c); } });
+    renderTray(); showStep();
+  } else {
+    placedFree.forEach(b => { addSolid(b); use(b.p, b.c); });
+    rebuildOcc(); renderTray(); freeTools();
+  }
+
+  return () => {
+    stage.canvas.removeEventListener('pointerdown', onDown);
+    stage.canvas.removeEventListener('pointerup', onUp);
+  };
+}
