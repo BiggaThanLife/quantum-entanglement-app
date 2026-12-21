@@ -93,3 +93,9 @@ dialog::backdrop { background: rgba(0,0,0,.55); }
 .peek b { display: block; font-size: 17px; }
 .peek small { display: block; color: var(--mute); font-size: 13px; }
 #view { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+#dlgBody > button { border: 0; border-radius: 12px; padding: 14px; min-height: 48px; background: rgba(255,255,255,.12);
+  color: var(--ink); font: inherit; font-weight: 600; text-align: center; }
+#dlgBody > button:active { background: rgba(255,255,255,.2); }
+#dlgBody > button[value=delete] { color: #ff8b8b; }
+#dlgBody .acts button { color: var(--ink); }
+#dlgBody .acts button.primary { color: #222; }
