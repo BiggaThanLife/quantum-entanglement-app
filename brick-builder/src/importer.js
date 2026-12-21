@@ -137,6 +137,26 @@ function rbData() {
     .then(([elements, colors, sets]) => ({ elements, colors, sets }));
   return rb;
 }
+// Element ID (the number printed in a manual's parts list) -> { p, c, name }, or null.
+export async function lookupElement(id) {
+  const { elements: table } = await rbData();
+  const hit = table?.e[String(id)];
+  return hit ? { p: table.p[hit[0]][0], c: hit[1], name: table.p[hit[0]][1] } : null;
+}
+// Element IDs for a part in a colour (several can exist), built once on first use.
+let byPart = null;
+export async function elementsFor(p, c) {
+  if (!byPart) {
+    const { elements: table } = await rbData();
+    byPart = new Map();
+    if (table) for (const [el, [pi, col]] of Object.entries(table.e)) {
+      const k = table.p[pi][0] + '/' + col;
+      if (!byPart.has(k)) byPart.set(k, []);
+      byPart.get(k).push(el);
+    }
+  }
+  return byPart.get(p + '/' + c) || [];
+}
 export async function offlineAvailable() { return !!(await rbData()).elements; }
 
 // Name of a set from its number ("21369" or "21369-1"), or null.

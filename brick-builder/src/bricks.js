@@ -63,6 +63,7 @@ export function partFromName(id, name) {
   }
   if (/^(Plate|Tile|Brick)\b/i.test(n) && /\bRound\b/i.test(n) && /Corner|Quarter/i.test(n)) return P('quarter', { base });
   if (/^(Plate|Tile|Brick)\b/i.test(n) && /\bRound\b/i.test(n) && W === D) return P('round', { base });
+  if (/^(Plate|Tile|Brick)\b/i.test(n) && /\bCorner\b/i.test(n) && dm && W === D && W >= 2) return P('corner', { base });
   if (/^(Brick (Sloped|Curved|Wedged)|Slope Curved)/i.test(n) && D >= 2) return P('slope', { h: Math.max(H, 2) });
   if (dm && /^(Brick|Plate|Tile|Wedge Plate|Wedge Tile|Hinge Plate|Hinge Brick|Technic Brick|Bracket)\b/i.test(n)) return P(base);
   return { id, name, kind: 'special', w: Math.min(W, 6), d: Math.min(D, 8), h: 3 };
@@ -163,6 +164,13 @@ function procedural(p) {
         leaf.scale(0.22, 0.75, 0.08); leaf.rotateZ(0.65); leaf.rotateY(i * 1.25);
         leaf.translate(0.5, PLATE + 0.55, 0.5); parts.push(leaf);
       }
+      break;
+    }
+    case 'corner': { // L shape: a full row along one edge and a full column along the other
+      const a = w >= 4 ? 2 : 1;
+      parts.push(boxGeo(w, h, a));
+      const arm = boxGeo(a, h, d - a); arm.translate(0, 0, a); parts.push(arm);
+      if (p.base !== 'tile') parts.push(...studsWithin(w, d, h, (x, z) => x < a || z < a));
       break;
     }
     case 'cone': {

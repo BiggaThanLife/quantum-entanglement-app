@@ -140,3 +140,35 @@ dialog::backdrop { background: rgba(0,0,0,.55); }
 .trayLbl.shake { animation: trayShake .3s; }
 @keyframes trayPop { 50% { transform: translate(-50%, 4px) scale(1.18); } }
 @keyframes trayShake { 25% { transform: translate(calc(-50% - 6px), 4px); } 75% { transform: translate(calc(-50% + 6px), 4px); } }
+
+/* tray: two-line names, Find chip, found flash */
+.tray .bin .nm { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.2; max-width: 96px; }
+.tray .bin.find { min-width: 64px; display: flex; flex-direction: column; justify-content: center; }
+.tray .bin.find .ico { font-size: 24px; line-height: 1; margin-bottom: 6px; }
+.tray .bin.found { border-color: var(--accent); animation: found .6s 3; }
+@keyframes found { 50% { transform: scale(1.08); box-shadow: 0 0 0 4px rgba(255,210,60,.45); } }
+
+/* Find sheet */
+.findSheet { position: fixed; inset: 0; z-index: 20; background: rgba(0,0,0,.45); display: flex; flex-direction: column; justify-content: flex-end; }
+.findSheet > * { background: var(--panel); }
+.findSheet .fbar { display: flex; gap: 8px; padding: 12px 12px 6px; border-radius: 18px 18px 0 0; }
+.findSheet input { flex: 1; min-width: 0; font: inherit; font-size: 16px; padding: 12px 14px; border-radius: 12px; border: 2px solid #3a4658; background: #11161d; color: #fff; }
+.findSheet input:focus { outline: none; border-color: var(--accent); }
+.findSheet .x { border: 0; border-radius: 12px; width: 48px; background: #2e3846; color: #fff; font-size: 18px; }
+.findSheet .fhint { padding: 0 14px 8px; font-size: 12px; color: var(--mute); }
+.findSheet .flist { max-height: 52vh; overflow-y: auto; padding: 0 8px calc(10px + env(safe-area-inset-bottom)); }
+.findSheet .frow { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; border: 0; background: #222b36; color: #fff;
+  border-radius: 12px; padding: 6px 10px; margin: 4px 0; font: inherit; min-height: 56px; }
+.findSheet .frow:disabled { opacity: .45; }
+.findSheet .frow img { width: 48px; height: 48px; flex: none; }
+.findSheet .frow span { flex: 1; min-width: 0; }
+.findSheet .frow b { display: block; font-weight: 600; font-size: 14px; }
+.findSheet .frow small { display: block; color: var(--mute); font-size: 12px; }
+.findSheet .frow em { font-style: normal; font-weight: 700; color: var(--accent); }
+.findSheet .fnote { padding: 10px 8px; color: var(--mute); font-size: 14px; }
+
+/* manual: flash around a tapped parts-list number */
+.mview { position: relative; }
+.mmark { position: absolute; border: 3px solid var(--accent); border-radius: 8px; pointer-events: none; opacity: 0; }
+.mmark.on { animation: mmark 1.6s; }
+@keyframes mmark { 10%, 70% { opacity: 1; } 100% { opacity: 0; } }

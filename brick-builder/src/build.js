@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { stage, newScene, enableOrbit, pick, rayToPlane, sound } from './stage.js';
 import { makePiece, placeAt, materialFor, footprint, getPart, partFromName, colorInfo, thumbnail, PLATE } from './bricks.js';
 import { inventoryOf } from './sets.js';
+import { lookupElement, elementsFor } from './importer.js';
 
 const partOf = id => getPart(id) || partFromName(id, id);
 const key = (p, c) => p + '/' + c;
@@ -105,6 +106,7 @@ export function startBuild({ set, prog, ui, onExit }) {
       el.className = 'bin ' + cls; el.innerHTML = html; el.title = title;
       el.addEventListener('click', onClick); tray.appendChild(el); return el;
     };
+    const findChip = add('find', '<div class="ico">🔍</div><div class="nm">Find</div>', 'Find a piece', openFind);
     if (openColor === null) {
       const folders = [...byColor].sort((a, b) => colorInfo(a[0]).name.localeCompare(colorInfo(b[0]).name));
       for (const [c, list] of folders) {
@@ -119,6 +121,7 @@ export function startBuild({ set, prog, ui, onExit }) {
       const ci = colorInfo(openColor);
       add('back', `<div class="arrow">‹</div><div class="sw" style="background:${ci.hex}"></div><div class="nm">All colours</div>`,
         'Back to all colours', () => { openColor = null; renderTray(); });
+      tray.insertBefore(tray.lastChild, findChip);   // back chip first, then Find
       const list = byColor.get(openColor).sort((a, b) => (needs.has(b[0]) - needs.has(a[0])) || partOf(a[1].p).name.localeCompare(partOf(b[1].p).name));
       for (const [k, it] of list) {
         const el = add((selected === k ? 'sel' : '') + (needs.has(k) ? ' need' : ''),
@@ -130,11 +133,84 @@ export function startBuild({ set, prog, ui, onExit }) {
     tray.dataset.open = String(openColor);
     tray.scrollLeft = keepScroll;
   }
-  // open the folder holding a piece (used by Hint and the step list)
-  function revealInTray(k) {
+  // open the folder holding a piece (used by Hint, Find and the step list)
+  function revealInTray(k, flash) {
     openColor = inv.get(k).c; renderTray();
-    tray.querySelector(`[data-k="${CSS.escape(k)}"]`)?.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' });
+    const el = tray.querySelector(`[data-k="${CSS.escape(k)}"]`);
+    el?.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' });
+    if (flash && el) { el.classList.add('found'); setTimeout(() => el.classList.remove('found'), 2400); }
   }
+  // pick a piece for the player: select it and show it in its folder
+  function choose(k) {
+    selected = k; onSelect(); revealInTray(k, true);
+  }
+
+  // ---- Find: by the number printed in the manual, a part number, or words ----
+  const esc = t => String(t).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+  async function search(q) {
+    const words = q.toLowerCase().split(/[\s,]+/).filter(Boolean);
+    if (!words.length) return { hits: [] };
+    let note = '';
+    const exact = new Set();
+    for (const w of words) if (/^\d{4,8}$/.test(w)) {
+      const el = await lookupElement(w);
+      if (el) {
+        const k = key(el.p, el.c);
+        if (inv.has(k)) exact.add(k);
+        else note = `${w} is a ${colorInfo(el.c).name} ${el.name}, which isn't in this set.`;
+      }
+    }
+    const hits = [...exact];
+    for (const [k, it] of inv) {
+      if (exact.has(k)) continue;
+      const text = `${it.p} ${partOf(it.p).name} ${colorInfo(it.c).name}`.toLowerCase().replace(/(\d) x (\d)/g, '$1x$2');
+      if (words.every(w => text.includes(w.replace(/(\d) ?x ?(\d)/g, '$1x$2')))) hits.push(k);
+    }
+    return { hits: hits.slice(0, 40), note };
+  }
+  let sheet = null;
+  function closeFind() { sheet?.remove(); sheet = null; }
+  function openFind() {
+    closeFind();
+    sheet = document.createElement('div');
+    sheet.className = 'findSheet';
+    sheet.innerHTML = `<div class="fbar"><input type="search" placeholder="Number from the manual, or words: brown corner" enterkeyhint="search" autocomplete="off"><button class="x" aria-label="Close">✕</button></div>
+      <div class="fhint">Tip: the parts list at the back of the manual prints a number under each piece, like 4211613. You can also tap that number in the manual.</div>
+      <div class="flist"></div>`;
+    document.body.appendChild(sheet);
+    const input = sheet.querySelector('input'), list = sheet.querySelector('.flist');
+    sheet.querySelector('.x').onclick = closeFind;
+    sheet.addEventListener('click', e => { if (e.target === sheet) closeFind(); });
+    let seq = 0;
+    input.addEventListener('input', async () => {
+      const my = ++seq, { hits, note } = await search(input.value);
+      if (my !== seq) return;
+      const rows = await Promise.all(hits.map(async k => {
+        const it = inv.get(k), n = left(k), els = (await elementsFor(it.p, it.c)).slice(0, 2).join(', ');
+        return `<button class="frow" data-k="${esc(k)}" ${n > 0 ? '' : 'disabled'}><img src="${thumbnail(it.p, it.c)}" alt="">
+          <span><b>${esc(partOf(it.p).name)}</b><small>${esc(colorInfo(it.c).name)}${els ? ' · #' + els : ''}</small></span>
+          <em>${n > 0 ? '×' + n : 'all used'}</em></button>`;
+      }));
+      list.innerHTML = (note ? `<div class="fnote">${esc(note)}</div>` : '') + (rows.join('') ||
+        (input.value.trim() ? '<div class="fnote">Nothing in this set matches.</div>' : ''));
+    });
+    list.addEventListener('click', e => {
+      const b = e.target.closest('.frow'); if (!b || b.disabled) return;
+      closeFind(); choose(b.dataset.k);
+    });
+    setTimeout(() => input.focus(), 50);
+  }
+  // the manual viewer asks for a piece when a parts-list number is tapped
+  async function onManualFind(e) {
+    e.preventDefault();
+    const id = e.detail, el = await lookupElement(id);
+    if (!el) { ui.toast(`Couldn't identify ${id}`); return; }
+    const k = key(el.p, el.c), name = `${colorInfo(el.c).name} ${el.name}`;
+    if (!inv.has(k)) { ui.toast(`${name}: not in this set`); return; }
+    if (left(k) <= 0) { ui.toast(`${name}: all of them are used`); return; }
+    choose(k); ui.toast(`Found: ${name}`);
+  }
+  addEventListener('bb:find', onManualFind);
 
   // =============== guided ===============
   let step = prog.step || 0, placedNow = new Set(prog.stepPlaced || []);
@@ -410,6 +486,7 @@ export function startBuild({ set, prog, ui, onExit }) {
   }
 
   return () => {
+    removeEventListener('bb:find', onManualFind); closeFind();
     stage.canvas.removeEventListener('pointerdown', onDown, true);
     stage.canvas.removeEventListener('pointermove', onMove);
     stage.canvas.removeEventListener('pointerup', onUp);

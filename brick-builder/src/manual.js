@@ -96,13 +96,14 @@ export function initManual(opts) {
     show();
   });
 
-  // swipe left/right to turn pages when not zoomed in
-  let sx = null;
-  view.addEventListener('pointerdown', e => { sx = zoom === 1 ? e.clientX : null; });
+  // swipe left/right to turn pages when not zoomed in; a tap on a parts-list piece finds it
+  let sx = null, sy = null;
+  view.addEventListener('pointerdown', e => { sx = e.clientX; sy = e.clientY; });
   view.addEventListener('pointerup', e => {
     if (sx === null) return;
-    const dx = e.clientX - sx; sx = null;
-    if (Math.abs(dx) > 50) go(pageNo + (dx < 0 ? 1 : -1));
+    const dx = e.clientX - sx, dy = e.clientY - sy; sx = null;
+    if (zoom === 1 && Math.abs(dx) > 50) go(pageNo + (dx < 0 ? 1 : -1));
+    else if (Math.hypot(dx, dy) < 10) tapFind(e.clientX, e.clientY);
   });
 
   // drag the grip to give the manual more or less of the screen
@@ -164,6 +165,31 @@ function go(n) {
   render();
 }
 
+// Element numbers on the page (parts-list pages), in CSS pixels of the canvas.
+let ids = [];
+function tapFind(x, y) {
+  const r = panel.querySelector('canvas').getBoundingClientRect(), px = x - r.left, py = y - r.top;
+  // each number sits under its picture: take the first number at or below the tap, in that column
+  let best = null, bestD = Infinity;
+  for (const it of ids) {
+    const cx = it.x + it.w / 2;
+    if (px < it.x - 6 || px > it.x + Math.max(it.w * 2.2, 22)) continue;   // the picture spans right of the number's start
+    if (it.y + it.h < py - 4) continue;                        // number is above the tap
+    const below = it.y - py;                                   // <= 0: tap is on the number
+    if (below > 110) continue;
+    const d = Math.max(0, below) + Math.abs(px - cx) * 0.5;
+    if (d < bestD) { bestD = d; best = it; }
+  }
+  if (!best) return;
+  const ev = new CustomEvent('bb:find', { detail: best.id, cancelable: true });
+  if (dispatchEvent(ev)) toast(`Piece #${best.id}: open the build to find it in your tray`);
+  const mark = panel.querySelector('.mmark') || panel.querySelector('.mview').appendChild(Object.assign(document.createElement('div'), { className: 'mmark' }));
+  const c = panel.querySelector('canvas');
+  mark.style.left = (c.offsetLeft + best.x - 6) + 'px'; mark.style.top = (c.offsetTop + best.y - 4) + 'px';
+  mark.style.width = (best.w + 12) + 'px'; mark.style.height = (best.h + 8) + 'px';
+  mark.classList.remove('on'); void mark.offsetWidth; mark.classList.add('on');
+}
+
 async function render() {
   if (!doc || panel.hidden) return;
   panel.querySelector('.pg').textContent = `Page ${pageNo} / ${doc.numPages}`;
@@ -179,5 +205,17 @@ async function render() {
   canvas.style.width = vp.width / dpr + 'px'; canvas.style.height = vp.height / dpr + 'px';
   view.classList.toggle('zoomed', zoom > 1);
   task = page.render({ canvasContext: canvas.getContext('2d'), viewport: vp });
-  try { await task.promise; } catch {}
+  const drawn = task.promise.catch(() => {});   // cancelled when the page changes: fine
+  ids = [];
+  try {
+    const lib = await pdfjs(), css = page.getViewport({ scale: cssScale }), text = await page.getTextContent();
+    for (const it of text.items) {
+      const id = (it.str || '').trim();
+      if (!/^\d{4,8}$/.test(id)) continue;
+      const t = lib.Util.transform(css.transform, it.transform), fh = Math.hypot(t[2], t[3]);
+      ids.push({ id, x: t[4], y: t[5] - fh, w: it.width * cssScale, h: fh });
+    }
+  } catch {}
+  window.__bbManualIds = ids;   // test hook
+  await drawn;
 }
