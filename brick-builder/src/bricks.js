@@ -50,7 +50,12 @@ export function partFromName(id, name) {
   const H = base === 'brick' ? Math.max(1, Math.round(3 * (bricksH ?? 1))) : 1;
   const P = (kind, extra) => ({ id, name, kind, w: W, d: D, h: H, ...features(n), ...extra });
 
-  if (/^(Plant|Flower)\b|^Plant,/i.test(n) && !/Pot\b/i.test(n)) return { id, name, kind: 'plant', w: 1, d: 1, h: 3 };
+  if (/^(Plant|Flower)\b|^Plant,/i.test(n) && !/Pot\b/i.test(n)) {
+    if (/Fern|Bush|Leaves \d+ x \d+/i.test(n) && dm) return { id, name, kind: 'plant', fern: true, w: W, d: D, h: 3 * (bricksH || 1) };
+    return { id, name, kind: 'plant', w: 1, d: 1, h: 3 };
+  }
+  const wedge = n.match(/^Wedge (Plate|Tile) (\d+) x (\d+)\b.*?\b(Left|Right|Cut Corner)/i);
+  if (wedge) return P(base === 'tile' ? 'tile' : 'plate', { wedge: wedge[4].toLowerCase() });
   if (/^Dish\b/i.test(n)) return P('dish', { h: 2 });
   if (/^Cone\b/i.test(n)) return P('cone', { h: Math.max(3, H) });
   if (/^(Bar\b|Technic Axle|Technic Pin)|Hilt|Lightsaber/i.test(n)) {
@@ -86,6 +91,10 @@ function features(n) {
   if (br) f.bracket = Math.max(+br[3], +br[4]);                                  // height of the upright, in studs
   else if (/^Bracket\b/i.test(n)) f.bracket = 2;
   if (/Door Rail/i.test(n)) f.rail = true;
+  if (/\bRounded\b/i.test(n) && !/Rounded (Corners|Bottom|Sides|Edge)/i.test(n)) f.rounded = true;
+  if (/Open Studs?\b|Hollow Stud/i.test(n)) f.openStuds = true;
+  if (/Vertical Bar\b/i.test(n)) f.vbar = true;
+  if (/Ingot|Gold Bar|Sloped Walls/i.test(n)) f.ingot = true;
   if (/Handle/i.test(n)) f.handle = true;
   const hole = n.match(/with (\d+) x (\d+) Opening/i);
   if (hole) f.opening = +hole[1];
@@ -138,10 +147,37 @@ function boxGeo(w, h, d) {
   g.translate(w / 2, h / 2, d / 2);
   return g;
 }
+let OPEN = false;   // draw hollow ("open") studs while building one part
 function studGeo(x, y, z) {
+  if (OPEN) {        // a tube: open-ended wall and a ring on top
+    const wall = new THREE.CylinderGeometry(STUD_R, STUD_R, STUD_H, 20, 1, true); wall.translate(x, y + STUD_H / 2, z);
+    const ring = new THREE.RingGeometry(STUD_R * 0.55, STUD_R, 20); ring.rotateX(-Math.PI / 2); ring.translate(x, y + STUD_H, z);
+    return fuse([wall, ring]);
+  }
   const g = new THREE.CylinderGeometry(STUD_R, STUD_R, STUD_H, 20);
   g.translate(x, y + STUD_H / 2, z);
   return g;
+}
+// An upright prism from an outline in the x,z plane (studs: x right, z back).
+function prismXZ(pts, h) {
+  const sh = new THREE.Shape(pts.map(([x, z]) => new THREE.Vector2(x, -z)));
+  const g = new THREE.ExtrudeGeometry(sh, { depth: h - 0.005, bevelEnabled: false, curveSegments: 16 });
+  g.rotateX(-Math.PI / 2);
+  return g;
+}
+const inPoly = (pts, x, z) => { let c = false; for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) { const [xi, zi] = pts[i], [xj, zj] = pts[j]; if ((zi > z) !== (zj > z) && x < (xj - xi) * (z - zi) / (zj - zi) + xi) c = !c; } return c; };
+function outline(p) {   // the part's outline when it isn't a plain rectangle
+  const { w, d } = p, g = GAP / 2;
+  if (p.wedge === 'right') return [[g, g], [w - g, g], [1 - g, d - g], [g, d - g]];
+  if (p.wedge === 'left') return [[g, g], [w - g, g], [w - g, d - g], [w - 1 + g, d - g]];
+  if (p.wedge === 'cut corner') { const c = Math.ceil(w / 2); return [[g, g], [w - g, g], [w - g, d - c], [w - c, d - g], [g, d - g]]; }
+  if (p.rounded) {        // straight sides, half-round ends
+    const r = w / 2 - g, pts = [];
+    for (let i = 0; i <= 10; i++) { const a = Math.PI + Math.PI * i / 10; pts.push([w / 2 + r * Math.cos(a), w / 2 + r * Math.sin(a)]); }
+    for (let i = 0; i <= 10; i++) { const a = Math.PI * i / 10; pts.push([w / 2 + r * Math.cos(a), d - w / 2 + r * Math.sin(a)]); }
+    return pts.reverse();
+  }
+  return null;
 }
 function slopeGeo(w, h, d) {
   const s = new THREE.Shape();
@@ -162,6 +198,7 @@ function studsWithin(w, d, top, keep = () => true) {
 
 function procedural(p) {
   const h = p.h * PLATE, w = p.w, d = p.d, parts = [];
+  OPEN = !!p.openStuds;
   switch (p.kind) {
     case 'slope':
       parts.push(slopeGeo(w, h, d), ...studsWithin(w, 1, h));
@@ -181,6 +218,16 @@ function procedural(p) {
       break;
     }
     case 'plant': { // stem on a round 1x1 plate, with a few leaves fanning out
+      if (p.fern) {   // fronds spreading over its whole footprint
+        const n = 9, L = Math.max(w, d) * 0.62;
+        for (let i = 0; i < n; i++) {
+          const leaf = new THREE.SphereGeometry(0.5, 10, 6);
+          leaf.scale(0.32, 0.06, L); leaf.translate(0, 0, L * 0.45); leaf.rotateX(-0.35 - (i % 3) * 0.22); leaf.rotateY(i * 2 * Math.PI / n);
+          leaf.scale(w / Math.max(w, d), 1, d / Math.max(w, d)); leaf.translate(w / 2, h * 0.35 + (i % 3) * 0.12, d / 2); parts.push(leaf);
+        }
+        const stem = new THREE.CylinderGeometry(0.4, 0.45, PLATE, 12); stem.translate(w / 2, PLATE / 2, d / 2); parts.push(stem);
+        break;
+      }
       const base = new THREE.CylinderGeometry(0.42, 0.42, PLATE, 16); base.translate(0.5, PLATE / 2, 0.5); parts.push(base);
       for (let i = 0; i < 5; i++) {
         const leaf = new THREE.SphereGeometry(0.5, 8, 6);
@@ -218,6 +265,19 @@ function procedural(p) {
       break;
     }
     default: {
+      const shape = outline(p);
+      if (shape) {
+        parts.push(prismXZ(shape, h));
+        if (p.kind !== 'tile' && !p.topStuds) parts.push(...studsWithin(w, d, h, (x, z) => inPoly(shape, x, z) && [[0.3, 0], [-0.3, 0], [0, 0.3], [0, -0.3]].every(([a, b]) => inPoly(shape, x + a, z + b))));
+        else if (p.kind !== 'tile') parts.push(...[...Array(Math.min(p.topStuds, d))].map((_, i) => studGeo(w / 2, h, d / 2 + (i - (Math.min(p.topStuds, d) - 1) / 2))));
+        if (p.handle) { const g = new THREE.CylinderGeometry(0.12, 0.12, 0.8, 10); g.rotateX(Math.PI / 2); g.translate(w / 2, h / 2, d + 0.3); parts.push(g); }
+        break;
+      }
+      if (p.ingot) {               // a tile with sloped walls
+        const g = new THREE.CylinderGeometry(Math.SQRT1_2 * 0.72, Math.SQRT1_2, h - 0.005, 4, 1); g.rotateY(Math.PI / 4);
+        g.scale(w - GAP, 1, d - GAP); g.translate(w / 2, h / 2, d / 2); parts.push(g);
+        break;
+      }
       if (p.groove) {               // slot along the +x face, between a bottom lip and the top
         const g0 = h * 0.3, g1 = h * 0.62, inset = Math.min(0.25, w * 0.3);
         parts.push(boxGeo(w, g0, d));
@@ -261,6 +321,8 @@ function procedural(p) {
       }
     }
   }
+  if (p.vbar) { const g = new THREE.CylinderGeometry(0.16, 0.16, 1.2, 12); g.translate(w / 2, h + 0.6, d / 2); parts.push(g); }
+  OPEN = false;
   return fuse(parts);
 }
 

@@ -6,6 +6,7 @@ import { stage, newScene, enableOrbit, pick, rayToPlane, sound } from './stage.j
 import { makePiece, placeAt, materialFor, footprint, getPart, partFromName, colorInfo, thumbnail, PLATE } from './bricks.js';
 import { inventoryOf } from './sets.js';
 import { lookupElement, elementsFor } from './importer.js';
+import { partPictures } from './manual.js';
 
 const partOf = id => getPart(id) || partFromName(id, id);
 const key = (p, c) => p + '/' + c;
@@ -125,7 +126,7 @@ export function startBuild({ set, prog, ui, onExit }) {
       const list = byColor.get(openColor).sort((a, b) => (needs.has(b[0]) - needs.has(a[0])) || partOf(a[1].p).name.localeCompare(partOf(b[1].p).name));
       for (const [k, it] of list) {
         const el = add((selected === k ? 'sel' : '') + (needs.has(k) ? ' need' : ''),
-          `<img src="${thumbnail(it.p, it.c)}" alt=""><div class="ct">×${left(k)}</div><div class="nm">${partOf(it.p).name}</div>`,
+          `<img src="${picOf(it.p, it.c)}" alt=""><div class="ct">×${left(k)}</div><div class="nm">${partOf(it.p).name}</div>`,
           `${ci.name} ${partOf(it.p).name}`, () => { selected = selected === k ? null : k; onSelect(); });
         el.dataset.k = k;
       }
@@ -133,6 +134,20 @@ export function startBuild({ set, prog, ui, onExit }) {
     tray.dataset.open = String(openColor);
     tray.scrollLeft = keepScroll;
   }
+  // Pictures cut from the manual's parts list, when this set has a manual: they show the
+  // piece exactly as the manual draws it. Falls back to a render of the 3D model.
+  const pics = new Map();   // inventory key -> picture
+  const picOf = (p, c) => pics.get(key(p, c)) || thumbnail(p, c);
+  partPictures(set.id).then(async found => {
+    if (!found) return;
+    for (const [el, url] of Object.entries(found)) {
+      const hit = await lookupElement(el);
+      if (hit && inv.has(key(hit.p, hit.c)) && !pics.has(key(hit.p, hit.c))) pics.set(key(hit.p, hit.c), url);
+    }
+    if (pics.size && !closed) renderTray();
+  });
+  let closed = false;
+
   // open the folder holding a piece (used by Hint, Find and the step list)
   function revealInTray(k, flash) {
     openColor = inv.get(k).c; renderTray();
@@ -187,7 +202,7 @@ export function startBuild({ set, prog, ui, onExit }) {
       if (my !== seq) return;
       const rows = await Promise.all(hits.map(async k => {
         const it = inv.get(k), n = left(k), els = (await elementsFor(it.p, it.c)).slice(0, 2).join(', ');
-        return `<button class="frow" data-k="${esc(k)}" ${n > 0 ? '' : 'disabled'}><img src="${thumbnail(it.p, it.c)}" alt="">
+        return `<button class="frow" data-k="${esc(k)}" ${n > 0 ? '' : 'disabled'}><img src="${picOf(it.p, it.c)}" alt="">
           <span><b>${esc(partOf(it.p).name)}</b><small>${esc(colorInfo(it.c).name)}${els ? ' · #' + els : ''}</small></span>
           <em>${n > 0 ? '×' + n : 'all used'}</em></button>`;
       }));
@@ -239,7 +254,7 @@ export function startBuild({ set, prog, ui, onExit }) {
       need.set(k, e);
     });
     ui.callout([...need.values()].map(({ b, n, done }) =>
-      `<span class="need${done === n ? ' done' : ''}" title="${colorInfo(b.c).name} ${partOf(b.p).name}"><img src="${thumbnail(b.p, b.c)}" alt="">×${n - done}</span>`).join('')
+      `<span class="need${done === n ? ' done' : ''}" title="${colorInfo(b.c).name} ${partOf(b.p).name}"><img src="${picOf(b.p, b.c)}" alt="">×${n - done}</span>`).join('')
       + '<span class="grow"></span>');
     tools.innerHTML = '<button data-a="hint">Hint</button><button data-a="restart">Restart build</button>';
     onSelect();
@@ -411,7 +426,7 @@ export function startBuild({ set, prog, ui, onExit }) {
     if (picked?.b !== b) return;
     const num = els[0] || b.p;
     picked.num = num;
-    ui.callout(`<img class="cimg" src="${thumbnail(b.p, b.c)}" alt=""><span class="grow"><b>${esc(name)}</b><br><small>${esc(col)} · #${esc(num)}${els.length > 1 ? ' (or ' + els.slice(1, 3).join(', ') + ')' : ''}</small></span>`);
+    ui.callout(`<img class="cimg" src="${picOf(b.p, b.c)}" alt=""><span class="grow"><b>${esc(name)}</b><br><small>${esc(col)} · #${esc(num)}${els.length > 1 ? ' (or ' + els.slice(1, 3).join(', ') + ')' : ''}</small></span>`);
     tools.innerHTML = guided
       ? '<button data-a="more">🔍 Find more</button><button data-a="unpick" class="primary">Done</button>'
       : '<button data-a="move">✋ Move</button><button data-a="more">🔍 Find more</button><button data-a="unplace">↩ To tray</button><button data-a="unpick">✕</button>';
@@ -567,6 +582,7 @@ export function startBuild({ set, prog, ui, onExit }) {
   }
 
   return () => {
+    closed = true;
     removeEventListener('bb:find', onManualFind); closeFind();
     stage.canvas.removeEventListener('pointerdown', onDown, true);
     stage.canvas.removeEventListener('pointermove', onMove);

@@ -176,3 +176,6 @@ dialog::backdrop { background: rgba(0,0,0,.55); }
 /* callout card for a tapped piece */
 #callout .cimg { width: 46px; height: 46px; flex: none; margin: -4px 4px -4px -4px; background: #c9d1da; border-radius: 10px; }
 #callout small { color: var(--mute); }
+
+/* pictures cut from the manual sit on its grey: round them off */
+.tray .bin img[src^="data:image/webp"], .tray .bin img[src^="data:image/png"], .findSheet .frow img[src^="data:image/webp"], .findSheet .frow img[src^="data:image/png"] { border-radius: 10px; }
