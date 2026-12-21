@@ -48,9 +48,10 @@ export function partFromName(id, name) {
   const W = clamp(Math.min(a, b)), D = clamp(Math.max(a, b));
   const base = /^(Tile|Wedge Tile)\b/i.test(n) ? 'tile' : /^(Plate|Wedge Plate|Hinge Plate|Bracket)\b/i.test(n) ? 'plate' : 'brick';
   const H = base === 'brick' ? Math.max(1, Math.round(3 * (bricksH ?? 1))) : 1;
-  const P = (kind, extra) => ({ id, name, kind, w: W, d: D, h: H, ...extra });
+  const P = (kind, extra) => ({ id, name, kind, w: W, d: D, h: H, ...features(n), ...extra });
 
   if (/^(Plant|Flower)\b|^Plant,/i.test(n) && !/Pot\b/i.test(n)) return { id, name, kind: 'plant', w: 1, d: 1, h: 3 };
+  if (/^Dish\b/i.test(n)) return P('dish', { h: 2 });
   if (/^Cone\b/i.test(n)) return P('cone', { h: Math.max(3, H) });
   if (/^(Bar\b|Technic Axle|Technic Pin)|Hilt|Lightsaber/i.test(n)) {
     const L = +(n.match(/(\d+)L\b/)?.[1] || n.match(/Axle (\d+)/)?.[1] || 2);
@@ -67,6 +68,28 @@ export function partFromName(id, name) {
   if (/^(Brick (Sloped|Curved|Wedged)|Slope Curved)/i.test(n) && D >= 2) return P('slope', { h: Math.max(H, 2) });
   if (dm && /^(Brick|Plate|Tile|Wedge Plate|Wedge Tile|Hinge Plate|Hinge Brick|Technic Brick|Bracket)\b/i.test(n)) return P(base);
   return { id, name, kind: 'special', w: Math.min(W, 6), d: Math.min(D, 8), h: 3 };
+}
+
+// Details read from a part's name, drawn on top of its basic shape.
+const NUM = { one: 1, two: 2, three: 3, four: 4 };
+const num = t => NUM[String(t).toLowerCase()] ?? +t;
+function features(n) {
+  const f = {};
+  if (/^Brick\b.*\bwith Groove\b/i.test(n)) f.groove = true;                  // slot along a long side
+  const side = n.match(/(\d+|One|Two|Four) (?:Center )?Studs? on (?:1 |One )?Sides?\b/i);
+  if (side) f.sideStuds = num(side[1]);
+  else if (/Studs? on (?:1 |One )?Side\b|\bSide Stud\b|Headlight/i.test(n)) f.sideStuds = /Studs on/i.test(n) ? -1 : 1;  // -1: fill the face
+  const top = n.match(/(?:(?:with|and) (?:Only )?|Only )(\d+|One|Two|Three|Four) (?:Center )?(?:Open )?Studs?\b(?! on)/i);
+  if (top && !side) f.topStuds = num(top[1]);
+  else if (/Jumper/i.test(n) && !/Studs/i.test(n)) f.topStuds = 1;
+  const br = n.match(/^Bracket (\d+) x (\d+) - (\d+) x (\d+)/i);
+  if (br) f.bracket = Math.max(+br[3], +br[4]);                                  // height of the upright, in studs
+  else if (/^Bracket\b/i.test(n)) f.bracket = 2;
+  if (/Door Rail/i.test(n)) f.rail = true;
+  if (/Handle/i.test(n)) f.handle = true;
+  const hole = n.match(/with (\d+) x (\d+) Opening/i);
+  if (hole) f.opening = +hole[1];
+  return f;
 }
 
 export async function loadCatalog() {
@@ -189,9 +212,53 @@ function procedural(p) {
       parts.push(wall, ledge);
       break;
     }
+    case 'dish': { // shallow dome with a stud on top
+      const r = w / 2 - GAP, g = new THREE.SphereGeometry(r, 28, 10, 0, Math.PI * 2, 0, Math.PI / 2);
+      g.scale(1, h / r, 1); g.translate(w / 2, 0, d / 2); parts.push(g, studGeo(w / 2, h - 0.04, d / 2));
+      break;
+    }
     default: {
-      parts.push(boxGeo(w, h, d));
-      if (p.kind !== 'tile') parts.push(...studsWithin(w, p.kind === 'special' ? Math.min(d, 1) : d, h));
+      if (p.groove) {               // slot along the +x face, between a bottom lip and the top
+        const g0 = h * 0.3, g1 = h * 0.62, inset = Math.min(0.25, w * 0.3);
+        parts.push(boxGeo(w, g0, d));
+        const top = boxGeo(w, h - g1, d); top.translate(0, g1, 0); parts.push(top);
+        const mid = boxGeo(w - inset, g1 - g0 + 0.01, d); mid.translate(0, g0 - 0.005, 0); parts.push(mid);
+      } else if (p.opening) {       // a frame around a square hole
+        const o = p.opening, m = (w - o) / 2;
+        parts.push(boxGeo(w, h, m));
+        const b = boxGeo(w, h, m); b.translate(0, 0, m + o); parts.push(b);
+        const l = boxGeo(m, h, o); l.translate(0, 0, m); parts.push(l);
+        const r = boxGeo(m, h, o); r.translate(m + o, 0, m); parts.push(r);
+      } else parts.push(boxGeo(w, h, d));
+      if (p.kind !== 'tile') {
+        if (p.topStuds) {           // jumper-style: a few studs centred on top
+          const n = Math.min(p.topStuds, w * d), cols = Math.min(n, d), rows = Math.ceil(n / cols);
+          for (let r = 0; r < rows; r++) for (let c = 0; c < cols && r * cols + c < n; c++)
+            parts.push(studGeo(w / 2 + (r - (rows - 1) / 2), h, d / 2 + (c - (cols - 1) / 2)));
+        } else if (p.opening) parts.push(...studsWithin(w, d, h, (x, z) => { const m = (w - p.opening) / 2; return x < m || x > w - m || z < m || z > d - m; }));
+        else parts.push(...studsWithin(w, p.kind === 'special' ? Math.min(d, 1) : d, h));
+      }
+      if (p.sideStuds) {            // studs sticking out of the +x face
+        const rows = p.sideStuds > 0 && p.sideStuds <= d ? 1 : Math.max(1, Math.floor(p.h / 2.5));
+        const n = p.sideStuds > 0 ? p.sideStuds : d * rows, cols = Math.min(Math.ceil(n / rows), d);
+        for (let r = 0; r < rows; r++) for (let c = 0; c < cols && r * cols + c < n; c++) {
+          const g = new THREE.CylinderGeometry(STUD_R, STUD_R, STUD_H, 20);
+          g.rotateZ(-Math.PI / 2); g.translate(w + STUD_H / 2 - 0.01, h * (r + 0.5) / rows, d / 2 + (c - (cols - 1) / 2));
+          parts.push(g);
+        }
+      }
+      if (p.bracket) {              // an upright plate on the +x edge, studs facing out
+        const up = p.bracket, wall = boxGeo(PLATE, up, d); wall.translate(w - PLATE, h, 0); parts.push(wall);
+        for (let r = 0; r < up; r++) for (let c = 0; c < d; c++) {
+          const g = new THREE.CylinderGeometry(STUD_R, STUD_R, STUD_H, 20);
+          g.rotateZ(-Math.PI / 2); g.translate(w + STUD_H / 2 - 0.01, h + r + 0.5, c + 0.5); parts.push(g);
+        }
+      }
+      if (p.rail) { const r = boxGeo(0.3, PLATE * 0.6, d); r.translate(w - 0.3, h, 0); parts.push(r); }
+      if (p.handle) {
+        const g = new THREE.CylinderGeometry(0.12, 0.12, d * 0.8, 10);
+        g.rotateX(Math.PI / 2); g.translate(w + 0.25, h / 2, d / 2); parts.push(g);
+      }
     }
   }
   return fuse(parts);
