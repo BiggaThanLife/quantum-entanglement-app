@@ -211,7 +211,7 @@ export function startBuild({ set, prog, ui, onExit }) {
       tray.querySelector('.sel')?.scrollIntoView({ inline: 'center', behavior: 'smooth' });
       ui.toast(`${colorInfo(g.userData.b.c).name} ${partOf(g.userData.b.p).name}`);
     } else if (a === 'restart') {
-      if (confirm('Take the model apart and start the build again?')) { prog.step = 0; prog.stepPlaced = []; ui.save(); ui.reopen(); }
+      ui.ask('Take the model apart and start the build again?').then(ok => { if (ok) { prog.step = 0; prog.stepPlaced = []; ui.save(); ui.reopen(); } });
     } else if (a === 'free') { prog.freeBuild = true; prog.free = []; ui.save(); ui.reopen(); }
     else if (a === 'exit') onExit();
     else if (a === 'rot') { previewRot = (previewRot + 1) % 4; if (preview) { const b = preview.userData.b; showPreview(candidate(new THREE.Vector3(b.x + 0.5, 0, b.z + 0.5))); } }

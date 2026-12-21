@@ -69,6 +69,7 @@ function openSet(set) {
     callout: html => { callout.hidden = !html; callout.innerHTML = html || ''; },
     save: () => saveProgress(set.id, prog),
     reopen: () => openSet(set),
+    ask,
   };
   ui.save();
   if (prog.phase === 'sort') {
@@ -94,12 +95,17 @@ $('#menu').onclick = () => {
     <div class="acts"><button value="">Close</button></div>`, (v) => {
     if (v === 'skip') { prog.phase = 'build'; prog.sorted = []; saveProgress(set.id, prog); openSet(set); }
     if (v === 'mode') { prog.freeBuild = !prog.freeBuild; saveProgress(set.id, prog); openSet(set); }
-    if (v === 'reset' && confirm('Reset all progress for this set?')) { resetProgress(set.id); openSet(set); }
-    if (v === 'delete' && confirm('Delete this imported set?')) { deleteImportedSet(set.id); renderHome(); }
+    if (v === 'reset') ask('Reset all progress for this set?').then(ok => { if (ok) { resetProgress(set.id); openSet(set); } });
+    if (v === 'delete') ask('Delete this imported set?').then(ok => { if (ok) { deleteImportedSet(set.id); renderHome(); } });
   });
 };
 
 // ---------- dialogs ----------
+// In-page yes/no (browser confirm() is blocked inside some hosts, such as claude.ai pages).
+function ask(question) {
+  return new Promise(res => dialog(`<h3>${esc(question)}</h3>
+    <div class="acts"><button value="">Cancel</button><button value="yes" class="primary">Yes</button></div>`, v => res(v === 'yes')));
+}
 function dialog(html, onClose) {
   dlgBody.innerHTML = html;
   dlgBody.querySelectorAll('button:not([value])').forEach(b => b.value = '');

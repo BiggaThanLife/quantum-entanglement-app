@@ -6,11 +6,12 @@
 // that text with pdf.js and pair each element ID with the nearest count above it.
 // The cover also carries the set number. Element IDs encode part *and* colour, but
 // turning them into shapes needs a lookup table: the Rebrickable API (free key) does it.
+import { store } from './sets.js';
 import { partFromName, getPart, registerPart, registerColor, colorInfo } from './bricks.js';
 
 const API = 'https://rebrickable.com/api/v3/lego';
-export const getKey = () => localStorage.getItem('bb.rbKey') || '';
-export const setKey = (k) => localStorage.setItem('bb.rbKey', k.trim());
+export const getKey = () => store.get('bb.rbKey') || '';
+export const setKey = (k) => store.set('bb.rbKey', k.trim());
 
 // ---------- PDF ----------
 export async function readManual(file, log) {

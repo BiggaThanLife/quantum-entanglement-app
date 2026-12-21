@@ -1,4 +1,5 @@
-"""Build every part in assets/parts.json as a mesh and export one .glb per part.
+"""Build every part in assets/parts.json as a mesh and export one .glb per part,
+plus all of them packed into assets/bricks/models.json (glTF JSON).
 
 Run with the Blender app:
     blender --background --python blender/generate_bricks.py
@@ -12,8 +13,10 @@ Bricks are modelled with their minimum corner at the origin, so the game can
 place them on the stud grid without offsets. Colour is applied by the game,
 so every mesh is exported with a plain grey material.
 """
+import base64
 import json
 import math
+import struct
 import os
 import sys
 
@@ -120,6 +123,27 @@ def export_one(ob, path):
                               export_apply=True, export_yup=True, export_materials="EXPORT")
 
 
+def glb_to_gltf(path):
+    """Read a .glb and return the same model as glTF JSON with its buffer embedded.
+
+    Some hosts won't serve .glb files, so every model is also packed into one
+    models.json, which three.js's GLTFLoader can parse directly.
+    """
+    with open(path, "rb") as f:
+        data = f.read()
+    off, doc, binary = 12, None, b""
+    while off < len(data):
+        length, kind = struct.unpack_from("<I4s", data, off)
+        chunk = data[off + 8: off + 8 + length]
+        if kind == b"JSON":
+            doc = json.loads(chunk)
+        elif kind == b"BIN\x00":
+            binary = chunk
+        off += 8 + length
+    doc["buffers"][0]["uri"] = "data:application/octet-stream;base64," + base64.b64encode(binary).decode()
+    return doc
+
+
 def render_preview(objects, path):
     """Lay the parts out in rows and render a quick Cycles image."""
     scene = bpy.context.scene
@@ -184,6 +208,9 @@ def main():
         built.append(p["id"])
         objects.append(ob)
         print("built", p["id"], p["name"])
+    models = {pid: glb_to_gltf(os.path.join(OUT_DIR, pid + ".glb")) for pid in built}
+    with open(os.path.join(OUT_DIR, "models.json"), "w") as f:
+        json.dump(models, f, separators=(",", ":"))
     with open(os.path.join(OUT_DIR, "catalog.json"), "w") as f:
         json.dump({"generator": "blender/generate_bricks.py",
                    "blender": bpy.app.version_string, "parts": built}, f, indent=1)

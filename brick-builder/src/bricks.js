@@ -64,18 +64,36 @@ export async function loadCatalog() {
 const geoCache = new Map();
 const glbGeo = new Map();
 
-export async function loadBlenderModels(onProgress) {
-  let list = [];
-  try { list = (await (await fetch('assets/bricks/catalog.json')).json()).parts; } catch { return 0; }
+export async function loadBlenderModels() {
+  // models.json: { partId: glTF JSON } made by blender/generate_bricks.py
+  let models;
+  try { models = await (await fetch('assets/bricks/models.json')).json(); } catch { return 0; }
   const loader = new GLTFLoader();
-  let done = 0;
-  await Promise.all(list.map(id => loader.loadAsync(`assets/bricks/${id}.glb`).then(gltf => {
-    let geo = null;
-    gltf.scene.traverse(o => { if (o.isMesh && !geo) { geo = o.geometry; } });
-    if (geo) glbGeo.set(String(id), geo);
-    onProgress?.(++done, list.length);
-  }).catch(() => {})));
+  await Promise.all(Object.entries(models).map(([id, gltf]) =>
+    loader.parseAsync(toGLB(gltf), '').then(res => {
+      let geo = null;
+      res.scene.traverse(o => { if (o.isMesh && !geo) geo = o.geometry; });
+      if (geo) glbGeo.set(String(id), geo);
+    }).catch(() => {})));
   return glbGeo.size;
+}
+
+// Rebuild a binary .glb in memory from glTF JSON with a base64 buffer. The loader would
+// otherwise fetch() the data: URI, which strict page hosts (such as claude.ai) block.
+function toGLB(gltf) {
+  const doc = structuredClone(gltf), buf = doc.buffers[0];
+  const bin = Uint8Array.from(atob(buf.uri.split(',')[1]), c => c.charCodeAt(0));
+  delete buf.uri;
+  const pad4 = n => (n + 3) & ~3;
+  const json = new TextEncoder().encode(JSON.stringify(doc));
+  const jLen = pad4(json.length), bLen = pad4(bin.length);
+  const out = new ArrayBuffer(12 + 8 + jLen + 8 + bLen), v = new DataView(out), u = new Uint8Array(out);
+  v.setUint32(0, 0x46546c67, true); v.setUint32(4, 2, true); v.setUint32(8, out.byteLength, true);
+  v.setUint32(12, jLen, true); v.setUint32(16, 0x4e4f534a, true);
+  u.fill(0x20, 20, 20 + jLen); u.set(json, 20);
+  v.setUint32(20 + jLen, bLen, true); v.setUint32(24 + jLen, 0x004e4942, true);
+  u.set(bin, 28 + jLen);
+  return out;
 }
 
 function boxGeo(w, h, d) {

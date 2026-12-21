@@ -55,22 +55,28 @@ export const pieceCount = (set) => inventoryOf(set).reduce((n, i) => n + i.qty, 
 
 // ---------- storage ----------
 const LS_SETS = 'bb.sets.v1', LS_PROG = 'bb.progress.v1.';
+// Storage can be missing or refuse (private mode, sandboxed frames): never let that break play.
+export const store = {
+  get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch {} },
+  del(k) { try { localStorage.removeItem(k); } catch {} },
+};
 
 export function loadImportedSets() {
-  try { return JSON.parse(localStorage.getItem(LS_SETS)) || []; } catch { return []; }
+  try { return JSON.parse(store.get(LS_SETS)) || []; } catch { return []; }
 }
 export function saveImportedSet(set) {
   const all = loadImportedSets().filter(s => s.id !== set.id);
   all.push(set);
-  localStorage.setItem(LS_SETS, JSON.stringify(all));
+  store.set(LS_SETS, JSON.stringify(all));
 }
 export function deleteImportedSet(id) {
-  localStorage.setItem(LS_SETS, JSON.stringify(loadImportedSets().filter(s => s.id !== id)));
-  localStorage.removeItem(LS_PROG + id);
+  store.set(LS_SETS, JSON.stringify(loadImportedSets().filter(s => s.id !== id)));
+  store.del(LS_PROG + id);
 }
 export function allSets() { return [...BUILT_IN_SETS, ...loadImportedSets()]; }
 export function getProgress(id) {
-  try { return JSON.parse(localStorage.getItem(LS_PROG + id)) || null; } catch { return null; }
+  try { return JSON.parse(store.get(LS_PROG + id)) || null; } catch { return null; }
 }
-export function saveProgress(id, prog) { localStorage.setItem(LS_PROG + id, JSON.stringify(prog)); }
-export function resetProgress(id) { localStorage.removeItem(LS_PROG + id); }
+export function saveProgress(id, prog) { store.set(LS_PROG + id, JSON.stringify(prog)); }
+export function resetProgress(id) { store.del(LS_PROG + id); }
