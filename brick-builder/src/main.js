@@ -145,30 +145,37 @@ $('#pdfIn').onchange = async (e) => {
   const d = logDialog('Reading manual');
   try {
     const r = await imp.readManual(file, d.log);
-    d.extra.innerHTML = `<label>Set number<br><input type="text" id="setNum" inputmode="numeric" value="${esc(r.setNumbers[0] || '')}"></label>
-      <small>${r.elements.length ? `${r.elements.length} element types read from the parts list. ` : 'No parts list text found, so the set number is needed. '}
-      ${r.setNumbers.length ? '' : 'The set number is not printed as text in this manual: type it in from the cover for a quick lookup'
-        + (r.elements.length ? `, or leave it empty to look up each element (about ${Math.ceil(r.elements.length / 55)} min).` : '.')}</small>`;
+    const offline = await imp.offlineAvailable();
+    d.extra.innerHTML = `<label>Set number (optional, for the name)<br><input type="text" id="setNum" inputmode="numeric" value="${esc(r.setNumbers[0] || '')}"></label>
+      <small>${r.elements.length
+        ? `${r.elements.length} element types read from the parts list.${offline ? ' They are matched offline: no key needed.' : ''}`
+        : 'No parts list text found in this PDF, so the set number is needed (online lookup with a Rebrickable key).'}</small>`;
     d.acts.innerHTML = '<button value="">Cancel</button><button value="go" class="primary">Get pieces</button>';
     dlg.onclose = async () => {
       if (dlg.returnValue !== 'go') return;
       const num = dlgBody.querySelector('#setNum').value.trim();
       const d2 = logDialog('Finding pieces');
-      if (!imp.getKey()) return needKey(d2);
       try {
-        let data;
-        if (num) {
+        let data = null;
+        const name = (num && (await imp.setName(num) || `Set ${num}`)) || r.title;
+        if (r.elements.length && offline) {
+          const s = await imp.setFromElementsOffline(r.elements, d2.log);
+          if (s.missing.length && imp.getKey()) {
+            d2.log(`Looking up the other ${s.missing.length} online…`);
+            try {
+              const more = await imp.setFromElements(s.missing, d2.log);
+              s.inventory.push(...more.inventory); s.parts.push(...more.parts); s.colors.push(...more.colors);
+            } catch (err) { d2.log('Online lookup failed: ' + err.message); }
+          }
+          data = { ...s, name, source: `manual ${file.name}` };
+        } else if (!imp.getKey()) return needKey(d2);
+        else if (num) {
           d2.log(`Looking up set ${num}…`);
           const s = await imp.setFromNumber(num, d2.log);
-          data = { ...s, name: s.name, source: `manual ${file.name}` };
-          if (r.elements.length) {
-            const n = r.elements.reduce((a, b) => a + b.qty, 0), m = s.inventory.reduce((a, b) => a + b.qty, 0);
-            d2.log(`manual lists ${n} pieces, Rebrickable lists ${m}`);
-          }
+          data = { ...s, source: `manual ${file.name}` };
         } else if (r.elements.length) {
           d2.log(`Looking up ${r.elements.length} elements (about one a second)…`);
-          const s = await imp.setFromElements(r.elements, d2.log);
-          data = { ...s, name: r.title, source: `manual ${file.name}` };
+          data = { ...(await imp.setFromElements(r.elements, d2.log)), name, source: `manual ${file.name}` };
         } else { d2.log('Nothing to look up: enter the set number.'); return; }
         offerSave(d2, data);
       } catch (err) { d2.log('Failed: ' + err.message); }

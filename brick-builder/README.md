@@ -25,11 +25,11 @@ Over HTTPS (for example GitHub Pages) it can be added to the home screen and wor
 
 | Source | What happens |
 |---|---|
-| Instruction manual PDF | Reads the parts-list pages ("3x" above each element ID) and the set number from the cover. |
-| By set number | Downloads the set's parts list from Rebrickable. |
+| Instruction manual PDF | Reads the parts-list pages ("3x" above each element ID) and matches them **offline** against Rebrickable's element table in `assets/rb/`. No key or internet needed. |
+| By set number | Downloads the set's parts list from Rebrickable. Needs a free API key and a page that can reach rebrickable.com (not the claude.ai-hosted copy). |
 | Rebrickable CSV | On a set's Rebrickable page: Parts → Export → CSV. Works without a key. Parts outside the built-in catalogue appear as stand-in blocks. |
 
-Turning element IDs and set numbers into shapes and colours needs a free Rebrickable API key, which you enter in the app. Imported sets have pieces but no build steps yet, so they open in free build.
+Imported sets have pieces but no build steps yet, so they open in free build. To refresh the offline tables, download `elements`, `parts`, `colors` and `sets` (.csv.gz) from rebrickable.com/downloads and run `python3 tools/build_rebrickable_data.py <folder>`.
 
 Parts whose names describe their shape (`Brick 1 x 2 x 2`, `Plate 6 x 8`, `Tile 1 x 2`, `Slope 45 2 x 2`) are generated at the right size. Anything else (wheels, minifigures, Technic) is a plain stand-in block for now.
 

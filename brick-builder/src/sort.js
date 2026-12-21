@@ -12,6 +12,12 @@ export function startSort({ set, prog, ui, onDone }) {
   const instances = [];
   for (const it of inventoryOf(set)) for (let i = 0; i < it.qty; i++) instances.push({ uid: instances.length, p: it.p, c: Number(it.c) });
   const sorted = new Set(prog.sorted || []);
+  // Parts lists come grouped by colour: shuffle (seeded by the set, so batches survive a reload)
+  // so every batch is a real mix to sort.
+  let seed = [...set.id].reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 16777619), 2166136261) >>> 0;
+  const rand = () => ((seed = Math.imul(seed ^ (seed >>> 15), 1 | seed) + 0x6d2b79f5 >>> 0) / 4294967296);
+  const mixed = [...instances];
+  for (let i = mixed.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [mixed[i], mixed[j]] = [mixed[j], mixed[i]]; }
   const colors = [...new Set(instances.map(i => i.c))];
   const totalOf = c => instances.filter(i => i.c === c).length;
   const doneOf = c => instances.filter(i => i.c === c && sorted.has(i.uid)).length;
@@ -42,7 +48,7 @@ export function startSort({ set, prog, ui, onDone }) {
   function dealBatch() {
     pile.forEach(h => scene.remove(h));
     pile = [];
-    const todo = instances.filter(i => !sorted.has(i.uid)).slice(0, BATCH);
+    const todo = mixed.filter(i => !sorted.has(i.uid)).slice(0, BATCH);
     const side = THREE.MathUtils.clamp(Math.sqrt(todo.length * 7) + 4, 9, 24);
     if (table) scene.remove(table);
     table = new THREE.Mesh(new THREE.BoxGeometry(side + 2, 0.6, side * 1.3 + 2),

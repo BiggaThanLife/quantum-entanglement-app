@@ -86,7 +86,12 @@ export function readCSV(text) {
 
 // ---------- Rebrickable ----------
 async function api(path) {
-  const res = await fetch(API + path, { headers: { Authorization: 'key ' + getKey() } });
+  let res;
+  try { res = await fetch(API + path, { headers: { Authorization: 'key ' + getKey() } }); }
+  catch {
+    throw new Error("can't reach rebrickable.com from here. Pages hosted on claude.ai block outside connections, "
+      + 'so use an instruction manual PDF instead: its parts list is matched offline.');
+  }
   if (res.status === 429) { await sleep(3000); return api(path); }
   if (!res.ok) throw new Error(`Rebrickable ${res.status} for ${path}`);
   return res.json();
@@ -122,6 +127,41 @@ export async function setFromElements(elements, log) {
     await sleep(1050); // Rebrickable allows about one request a second
   }
   return { inventory: merge(inventory), parts, colors };
+}
+
+// ---------- offline tables (assets/rb, built by tools/build_rebrickable_data.py) ----------
+let rb = null;
+function rbData() {
+  rb ??= Promise.all(['elements', 'colors', 'sets'].map(n =>
+    fetch(`assets/rb/${n}.json`).then(r => r.ok ? r.json() : null).catch(() => null)))
+    .then(([elements, colors, sets]) => ({ elements, colors, sets }));
+  return rb;
+}
+export async function offlineAvailable() { return !!(await rbData()).elements; }
+
+// Name of a set from its number ("21369" or "21369-1"), or null.
+export async function setName(num) {
+  const { sets } = await rbData();
+  const s = sets?.[/-\d+$/.test(num) ? num : num + '-1'];
+  return s ? s[0] : null;
+}
+
+// Match a manual's element IDs against the bundled table. No network, no key.
+export async function setFromElementsOffline(elements, log) {
+  const { elements: table, colors } = await rbData();
+  if (!table) return null;
+  const colorOf = new Map((colors || []).map(([id, name, rgb]) => [id, { id, name, rgb }]));
+  const inventory = [], parts = [], cols = [], missing = [];
+  for (const e of elements) {
+    const hit = table.e[e.id];
+    if (!hit) { missing.push(e); continue; }
+    const [part_num, name] = table.p[hit[0]];
+    const color = colorOf.get(hit[1]) || { id: hit[1], name: `Colour ${hit[1]}`, rgb: '9ba3a8' };
+    collect({ part_num, name }, color, e.qty, inventory, parts, cols);
+  }
+  log(`matched ${elements.length - missing.length} of ${elements.length} element types offline`);
+  if (missing.length) log(`not in the table: ${missing.map(m => m.id).join(', ')}`);
+  return { inventory: merge(inventory), parts, colors: cols, missing };
 }
 
 export async function nameParts(inventory, log) {
