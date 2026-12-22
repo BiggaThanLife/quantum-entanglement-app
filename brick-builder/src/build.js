@@ -107,7 +107,7 @@ export function startBuild({ set, prog, ui, onExit }) {
       el.className = 'bin ' + cls; el.innerHTML = html; el.title = title;
       el.addEventListener('click', onClick); tray.appendChild(el); return el;
     };
-    const findChip = add('find', '<div class="ico">🔍</div><div class="nm">Find</div>', 'Find a piece', openFind);
+    const findChip = add('find', '<div class="ico">🔍</div><div class="nm">Find</div>', 'Find a piece', () => openFind());
     if (openColor === null) {
       const folders = [...byColor].sort((a, b) => colorInfo(a[0]).name.localeCompare(colorInfo(b[0]).name));
       for (const [c, list] of folders) {
@@ -213,7 +213,7 @@ export function startBuild({ set, prog, ui, onExit }) {
       const b = e.target.closest('.frow'); if (!b || b.disabled) return;
       closeFind(); choose(b.dataset.k);
     });
-    if (prefill) { input.value = prefill; input.dispatchEvent(new Event('input')); }
+    if (typeof prefill === 'string' && prefill) { input.value = prefill; input.dispatchEvent(new Event('input')); }
     else setTimeout(() => input.focus(), 50);
   }
   // the manual viewer asks for a piece when a parts-list number is tapped
