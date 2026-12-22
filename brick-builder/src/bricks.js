@@ -55,7 +55,7 @@ export function partFromName(id, name) {
     return { id, name, kind: 'plant', w: 1, d: 1, h: 3 };
   }
   const wedge = n.match(/^Wedge (Plate|Tile) (\d+) x (\d+)\b.*?\b(Left|Right|Cut Corner)/i);
-  if (wedge) return P(base === 'tile' ? 'tile' : 'plate', { wedge: wedge[4].toLowerCase() });
+  if (wedge) return P(base === 'tile' ? 'tile' : 'plate', { wedge: wedge[4].toLowerCase(), notch: /\bNotch (Left|Right)\b/i.test(n) });
   if (/^Dish\b/i.test(n)) return P('dish', { h: 2 });
   if (/^Cone\b/i.test(n)) return P('cone', { h: Math.max(3, H) });
   if (/^(Bar\b|Technic Axle|Technic Pin)|Hilt|Lightsaber/i.test(n)) {
@@ -275,7 +275,13 @@ function procedural(p) {
     default: {
       const shape = outline(p);
       if (shape) {
-        parts.push(prismXZ(shape, h));
+        if (p.notch && w === 1) {   // a notch cut up into the bottom of the long side, near the angled end
+          const g = GAP / 2, z1 = d - 0.85, z2 = d - 0.4, nh = h * 0.55, left = p.wedge === 'left';
+          const bottom = left ? [[g, g], [1 - g, g], [1 - g, d - 1 + g], [g, d - g], [g, z2], [0.3, z2], [0.3, z1], [g, z1]]
+                              : [[g, g], [1 - g, g], [1 - g, z1], [0.7, z1], [0.7, z2], [1 - g, z2], [1 - g, d - g], [g, d - 1 + g]];
+          parts.push(prismXZ(bottom, nh));
+          const top = prismXZ(shape, h - nh); top.translate(0, nh, 0); parts.push(top);
+        } else parts.push(prismXZ(shape, h));
         if (p.kind !== 'tile' && !p.topStuds) parts.push(...studsWithin(w, d, h, (x, z) => inPoly(shape, x, z) && [[0.3, 0], [-0.3, 0], [0, 0.3], [0, -0.3]].every(([a, b]) => inPoly(shape, x + a, z + b))));
         else if (p.kind !== 'tile') { const n = Math.min(p.topStuds, d); for (let i = 0; i < n; i++) parts.push(studGeo(w / 2, h, studZ(p, i, n))); }
         if (p.handle) { const g = new THREE.CylinderGeometry(0.12, 0.12, 0.8, 10); g.rotateX(Math.PI / 2); g.translate(w / 2, h / 2, d + 0.3); parts.push(g); }
