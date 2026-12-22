@@ -170,7 +170,8 @@ function outline(p) {   // the part's outline when it isn't a plain rectangle
   const { w, d } = p, g = GAP / 2;
   if (w === 1 && (p.wedge === 'left' || p.wedge === 'right')) {   // 1-wide: a 45° cut across the far end
     const e = Math.min(1, d - 1);
-    return p.wedge === 'left' ? [[g, g], [1 - g, g], [1 - g, d - g], [g, d - e + g]] : [[g, g], [1 - g, g], [1 - g, d - e + g], [g, d - g]];
+    // +x is on your left as you look along +z toward the cut end; "Left" cuts that side
+    return p.wedge === 'left' ? [[g, g], [1 - g, g], [1 - g, d - e + g], [g, d - g]] : [[g, g], [1 - g, g], [1 - g, d - g], [g, d - e + g]];
   }
   if (p.wedge === 'right') return [[g, g], [w - g, g], [1 - g, d - g], [g, d - g]];
   if (p.wedge === 'left') return [[g, g], [w - g, g], [w - g, d - g], [w - 1 + g, d - g]];
