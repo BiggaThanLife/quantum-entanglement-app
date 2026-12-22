@@ -405,7 +405,8 @@ export function startBuild({ set, prog, ui, onExit }) {
   }
 
   // ---- tap a placed piece: highlight it, show its number, move it or take it off ----
-  let picked = null, moving = null;   // picked: { b, g, mat }; moving: the record being moved
+  let picked = null, moving = null;   // picked: { b, g, mats, edges }; moving: the record being moved
+  const outlineMat = new THREE.LineBasicMaterial({ color: 0xffd23c, depthTest: false, transparent: true, opacity: 0.95 });
   const meshOf = b => solid.children.find(o => o.userData.b === b);
   // tapping the card takes another of the same piece from the tray
   const callEl = document.querySelector('#callout');
@@ -422,17 +423,23 @@ export function startBuild({ set, prog, ui, onExit }) {
   function unpick() {
     callEl.classList.remove('tappable');
     if (!picked) return;
-    const { b, g, mats } = picked; picked = null;
+    const { b, g, mats, edges } = picked; picked = null;
     g.traverse(o => { if (o.isMesh && mats.has(o)) o.material = mats.get(o); });
+    edges.forEach(e => { e.parent?.remove(e); e.geometry.dispose(); });
     placeAt(g, b.x, b.y, b.z);
   }
   async function pickPiece(b) {
     unpick(); clearPreview();
     const g = meshOf(b); if (!g) return;
-    const mats = new Map();
-    g.traverse(o => { if (o.isMesh) { mats.set(o, o.material); o.material = o.material.clone(); o.material.emissive = new THREE.Color(0x6a5200); } });
+    // keep its real colour (just a touch brighter) and draw a bright outline around it
+    const mats = new Map(), edges = [];
+    g.traverse(o => { if (o.isMesh) { mats.set(o, o.material); o.material = o.material.clone(); o.material.emissive = o.material.color.clone().multiplyScalar(0.25); } });
+    for (const o of [...mats.keys()]) {
+      const e = new THREE.LineSegments(new THREE.EdgesGeometry(o.geometry, 35), outlineMat);
+      e.renderOrder = 2; o.add(e); edges.push(e);
+    }
     g.position.y += 0.18;                     // lifts a little off its studs
-    picked = { b, g, mats };
+    picked = { b, g, mats, edges };
     navigator.vibrate?.(10); sound('tick');
     const name = partOf(b.p).name, col = colorInfo(b.c).name;
     const els = await elementsFor(b.p, b.c);

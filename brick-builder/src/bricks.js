@@ -85,8 +85,8 @@ function features(n) {
   if (side) f.sideStuds = num(side[1]);
   else if (/Studs? on (?:1 |One )?Side\b|\bSide Stud\b|Headlight/i.test(n)) f.sideStuds = /Studs on/i.test(n) ? -1 : 1;  // -1: fill the face
   const top = n.match(/(?:(?:with|and) (?:Only )?|Only )(\d+|One|Two|Three|Four) (?:Center )?(?:Open )?Studs?\b(?! on)/i);
-  if (top && !side) f.topStuds = num(top[1]);
-  else if (/Jumper/i.test(n) && !/Studs/i.test(n)) f.topStuds = 1;
+  if (top && !side) { f.topStuds = num(top[1]); f.centerStuds = /Center|Jumper/i.test(n); }
+  else if (/Jumper|Center Stud\b/i.test(n) && !/Studs/i.test(n)) { f.topStuds = 1; f.centerStuds = true; }
   const br = n.match(/^Bracket (\d+) x (\d+) - (\d+) x (\d+)/i);
   if (br) f.bracket = Math.max(+br[3], +br[4]);                                  // height of the upright, in studs
   else if (/^Bracket\b/i.test(n)) f.bracket = 2;
@@ -196,6 +196,9 @@ function studsWithin(w, d, top, keep = () => true) {
   return out;
 }
 
+// where the c-th of n studs along a part's length goes
+const studZ = (p, c, n) => p.centerStuds || n < 2 ? p.d / 2 + (c - (n - 1) / 2) : 0.5 + c * (p.d - 1) / (n - 1);
+
 function procedural(p) {
   const h = p.h * PLATE, w = p.w, d = p.d, parts = [];
   OPEN = !!p.openStuds;
@@ -269,7 +272,7 @@ function procedural(p) {
       if (shape) {
         parts.push(prismXZ(shape, h));
         if (p.kind !== 'tile' && !p.topStuds) parts.push(...studsWithin(w, d, h, (x, z) => inPoly(shape, x, z) && [[0.3, 0], [-0.3, 0], [0, 0.3], [0, -0.3]].every(([a, b]) => inPoly(shape, x + a, z + b))));
-        else if (p.kind !== 'tile') parts.push(...[...Array(Math.min(p.topStuds, d))].map((_, i) => studGeo(w / 2, h, d / 2 + (i - (Math.min(p.topStuds, d) - 1) / 2))));
+        else if (p.kind !== 'tile') { const n = Math.min(p.topStuds, d); for (let i = 0; i < n; i++) parts.push(studGeo(w / 2, h, studZ(p, i, n))); }
         if (p.handle) { const g = new THREE.CylinderGeometry(0.12, 0.12, 0.8, 10); g.rotateX(Math.PI / 2); g.translate(w / 2, h / 2, d + 0.3); parts.push(g); }
         break;
       }
@@ -291,10 +294,10 @@ function procedural(p) {
         const r = boxGeo(m, h, o); r.translate(m + o, 0, m); parts.push(r);
       } else parts.push(boxGeo(w, h, d));
       if (p.kind !== 'tile') {
-        if (p.topStuds) {           // jumper-style: a few studs centred on top
+        if (p.topStuds) {           // only some studs: centred ("Center Stud"), else spread to the ends
           const n = Math.min(p.topStuds, w * d), cols = Math.min(n, d), rows = Math.ceil(n / cols);
           for (let r = 0; r < rows; r++) for (let c = 0; c < cols && r * cols + c < n; c++)
-            parts.push(studGeo(w / 2 + (r - (rows - 1) / 2), h, d / 2 + (c - (cols - 1) / 2)));
+            parts.push(studGeo(p.centerStuds || w < 2 ? w / 2 + (r - (rows - 1) / 2) : 0.5 + r, h, studZ(p, c, cols)));   // spread ones run along one edge
         } else if (p.opening) parts.push(...studsWithin(w, d, h, (x, z) => { const m = (w - p.opening) / 2; return x < m || x > w - m || z < m || z > d - m; }));
         else parts.push(...studsWithin(w, p.kind === 'special' ? Math.min(d, 1) : d, h));
       }
