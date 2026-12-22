@@ -407,7 +407,20 @@ export function startBuild({ set, prog, ui, onExit }) {
   // ---- tap a placed piece: highlight it, show its number, move it or take it off ----
   let picked = null, moving = null;   // picked: { b, g, mat }; moving: the record being moved
   const meshOf = b => solid.children.find(o => o.userData.b === b);
+  // tapping the card takes another of the same piece from the tray
+  const callEl = document.querySelector('#callout');
+  function onCardTap() {
+    if (!picked) return;
+    const k = key(picked.b.p, picked.b.c), name = `${colorInfo(picked.b.c).name} ${partOf(picked.b.p).name}`;
+    if (left(k) <= 0) { sound('bad'); ui.toast(`All of the ${name} pieces are used`); return; }
+    unpick();
+    if (!guided && moving) cancelMove();
+    choose(k); navigator.vibrate?.(10); sound('tick');
+    ui.toast(`${name}: tap where it goes`);
+  }
+  callEl.addEventListener('click', onCardTap);
   function unpick() {
+    callEl.classList.remove('tappable');
     if (!picked) return;
     const { b, g, mats } = picked; picked = null;
     g.traverse(o => { if (o.isMesh && mats.has(o)) o.material = mats.get(o); });
@@ -426,7 +439,10 @@ export function startBuild({ set, prog, ui, onExit }) {
     if (picked?.b !== b) return;
     const num = els[0] || b.p;
     picked.num = num;
-    ui.callout(`<img class="cimg" src="${picOf(b.p, b.c)}" alt=""><span class="grow"><b>${esc(name)}</b><br><small>${esc(col)} · #${esc(num)}${els.length > 1 ? ' (or ' + els.slice(1, 3).join(', ') + ')' : ''}</small></span>`);
+    const n = left(key(b.p, b.c));
+    ui.callout(`<img class="cimg" src="${picOf(b.p, b.c)}" alt=""><span class="grow"><b>${esc(name)}</b><br><small>${esc(col)} · #${esc(num)}${els.length > 1 ? ' (or ' + els.slice(1, 3).join(', ') + ')' : ''}</small></span>` +
+      `<span class="ctake">${n > 0 ? `Take one<br><b>×${n}</b>` : 'None<br>left'}</span>`);
+    callEl.classList.add('tappable');
     tools.innerHTML = guided
       ? '<button data-a="more">🔍 Find more</button><button data-a="unpick" class="primary">Done</button>'
       : '<button data-a="move">✋ Move</button><button data-a="more">🔍 Find more</button><button data-a="unplace">↩ To tray</button><button data-a="unpick">✕</button>';
@@ -583,6 +599,7 @@ export function startBuild({ set, prog, ui, onExit }) {
 
   return () => {
     closed = true;
+    callEl.removeEventListener('click', onCardTap); callEl.classList.remove('tappable');
     removeEventListener('bb:find', onManualFind); closeFind();
     stage.canvas.removeEventListener('pointerdown', onDown, true);
     stage.canvas.removeEventListener('pointermove', onMove);
