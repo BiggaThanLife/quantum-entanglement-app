@@ -48,6 +48,8 @@ export function startBuild({ set, prog, ui, onExit }) {
 
   // ---- ground ----
   let extent;
+  const BENCH = 8;      // free build: a tan workbench strip beside the baseplate, for sub-assemblies
+  let plateN = 0;
   if (guided) {
     const box = new THREE.Box3();
     for (const step of set.steps) for (const b of step) {
@@ -57,8 +59,9 @@ export function startBuild({ set, prog, ui, onExit }) {
     }
     extent = box;
   } else {
-    const n = Math.max(16, Math.min(32, Math.ceil(Math.sqrt([...inv.values()].reduce((s, i) => s + i.qty, 0)) * 2.2 / 2) * 2));
-    extent = new THREE.Box3(new THREE.Vector3(0, 0, 0), new THREE.Vector3(n, 4, n));
+    const n0 = Math.max(16, Math.min(32, Math.ceil(Math.sqrt([...inv.values()].reduce((s, i) => s + i.qty, 0)) * 2.2 / 2) * 2));
+    plateN = Math.ceil(n0 / 8) * 8;                   // whole 8 x 8 plates, so the grid matches what you see
+    extent = new THREE.Box3(new THREE.Vector3(0, 0, 0), new THREE.Vector3(plateN + BENCH, 4, plateN));
   }
   const size = extent.getSize(new THREE.Vector3()), center = extent.getCenter(new THREE.Vector3());
   const floor = new THREE.Mesh(new THREE.CircleGeometry(Math.max(size.x, size.z) * 1.4 + 6, 48),
@@ -68,12 +71,13 @@ export function startBuild({ set, prog, ui, onExit }) {
   let base = null;
   const occ = new Map(); // free build: "x,y,z" (plates) -> index in placedFree
   if (!guided) {
-    const n = size.x;
+    const n = plateN;
     base = new THREE.Group();
     // a baseplate made of the same procedural plate geometry, outside the set's inventory
     for (let x = 0; x < n; x += 8) for (let z = 0; z < n; z += 8) {
       const g = makePiece('Plate 8 x 8', 2); placeAt(g, x, 0, z); base.add(g);
     }
+    for (let z = 0; z < n; z += 8) { const g = makePiece('Plate 8 x 8', 19); placeAt(g, n, 0, z); base.add(g); }   // the workbench
     scene.add(base);
   }
   // fit the model's bounding sphere into the narrower field of view (phones are tall)
@@ -82,6 +86,31 @@ export function startBuild({ set, prog, ui, onExit }) {
   const camDist = radius / Math.sin(Math.min(vfov * 0.7, hfov) / 2);
   cam.position.copy(center).add(new THREE.Vector3(0.55, 0.65, 0.85).normalize().multiplyScalar(camDist));
   const controls = enableOrbit(center);
+  // free build: a button that swings the camera between the model and the workbench
+  let benchBtn = null;
+  if (!guided) {
+    const home = { pos: cam.position.clone(), target: center.clone() };
+    const benchView = { target: new THREE.Vector3(plateN + BENCH / 2, 0, 6) };
+    benchView.pos = benchView.target.clone().add(new THREE.Vector3(0.35, 0.8, 0.75).normalize().multiplyScalar(17));
+    let atBench = false, tween = 0;
+    const fly = (to) => {
+      const p0 = cam.position.clone(), t0 = controls.target.clone(), start = performance.now(), id = ++tween;
+      const step = (now) => {
+        if (id !== tween) return;
+        const k = Math.min(1, (now - start) / 450), e = k * k * (3 - 2 * k);
+        cam.position.lerpVectors(p0, to.pos, e); controls.target.lerpVectors(t0, to.target, e); controls.update();
+        if (k < 1) requestAnimationFrame(step);
+      };
+      requestAnimationFrame(step);
+    };
+    benchBtn = document.createElement('button');
+    benchBtn.className = 'benchBtn';
+    const label = () => { benchBtn.textContent = atBench ? '🏠 Model' : '🛠 Workbench'; };
+    const placeBtn = () => { benchBtn.style.bottom = (ui.bottom.offsetHeight + 10) + 'px'; };
+    label(); document.body.appendChild(benchBtn); requestAnimationFrame(placeBtn); addEventListener('resize', placeBtn);
+    benchBtn.onclick = () => { atBench = !atBench; fly(atBench ? benchView : home); label(); sound('tick'); };
+    benchBtn.cleanup = () => { removeEventListener('resize', placeBtn); tween++; benchBtn.remove(); };
+  }
   stage.sun.position.set(center.x + 10, 30, center.z + 14);
   stage.sun.target.position.copy(center);
 
@@ -344,9 +373,9 @@ export function startBuild({ set, prog, ui, onExit }) {
     return y;
   }
   function candidate(point, y) {
-    const it = inv.get(selected), p = partOf(it.p), { fw, fd } = footprint(p, previewRot), n = size.x;
-    const x = THREE.MathUtils.clamp(Math.round(point.x - fw / 2), 0, n - fw);
-    const z = THREE.MathUtils.clamp(Math.round(point.z - fd / 2), 0, n - fd);
+    const it = inv.get(selected), p = partOf(it.p), { fw, fd } = footprint(p, previewRot);
+    const x = THREE.MathUtils.clamp(Math.round(point.x - fw / 2), 0, plateN + BENCH - fw);
+    const z = THREE.MathUtils.clamp(Math.round(point.z - fd / 2), 0, plateN - fd);
     return { p: it.p, c: it.c, x, y: Math.max(1, y), z, r: previewRot };
   }
   function showPreview(b) {
@@ -376,9 +405,9 @@ export function startBuild({ set, prog, ui, onExit }) {
     ui.callout(selected ? `<span class="grow">Tap where the piece should go, then drag it into place. Use <b>▼</b> to slide it under other pieces.</span>`
       : `<span class="grow">Pick a piece from the tray.</span>`);
     if (moving) ui.callout(`<span class="grow">Drag the piece to its new spot, then <b>Place</b>. <b>Cancel</b> puts it back.</span>`);
-    else if (!selected && placedFree.length) ui.callout(`<span class="grow">Pick a piece from the tray, or tap a placed piece to move it.</span>`);
+    else if (!selected && placedFree.length) ui.callout(`<span class="grow">Pick a piece from the tray, or tap a placed piece to move it. Build small parts on the tan workbench, then tap one and <b>Move together</b>.</span>`);
     tools.innerHTML = '<button data-a="rot">⟳</button><button data-a="up" disabled>▲</button><button data-a="down" disabled>▼</button>' +
-      (moving ? '<button data-a="cancel">✕ Cancel</button>' : '<button data-a="undo">↶ Undo</button>') + '<button data-a="place" class="primary" disabled>Place</button>';
+      (moving || gmove ? '<button data-a="cancel">✕ Cancel</button>' : '<button data-a="undo">↶ Undo</button>') + '<button data-a="place" class="primary" disabled>Place</button>';
     const u = tools.querySelector('[data-a=undo]'); if (u) u.disabled = !placedFree.length;
   }
   function nudge(dy) {
@@ -400,6 +429,13 @@ export function startBuild({ set, prog, ui, onExit }) {
     renderTray(); freeTools();
   }
   function undoFree() {
+    const last = placedFree[placedFree.length - 1];
+    if (last?.grp) {             // a group move: take the whole group back to where it was
+      takeOffMany(placedFree.filter(q => q.grp === last.grp));
+      (last.from || []).forEach(q => { placedFree.push(q); use(q.p, q.c); addSolid(q, false); });
+      rebuildOcc(); prog.free = placedFree; ui.save(); renderTray(); freeTools(); ui.toast('Moved back');
+      return;
+    }
     const b = placedFree.pop(); if (!b) return;
     const g = solid.children.find(o => o.userData.b === b); if (g) solid.remove(g);
     if (b.lift) moveBy(b.lift.ids, -b.lift.dy);
@@ -432,6 +468,7 @@ export function startBuild({ set, prog, ui, onExit }) {
     placeAt(g, b.x, b.y, b.z);
   }
   async function pickPiece(b) {
+    if (gmove) cancelGroup();
     unpick(); clearPreview();
     const g = meshOf(b); if (!g) return;
     // keep its real colour (just a touch brighter) and draw a bright outline around it
@@ -453,22 +490,110 @@ export function startBuild({ set, prog, ui, onExit }) {
     ui.callout(`<img class="cimg" src="${picOf(b.p, b.c)}" alt=""><span class="grow"><b>${esc(name)}</b><br><small>${esc(col)} · #${esc(num)}${els.length > 1 ? ' (or ' + els.slice(1, 3).join(', ') + ')' : ''}</small></span>` +
       `<span class="ctake">${n > 0 ? `Take one<br><b>×${n}</b>` : 'None<br>left'}</span>`);
     callEl.classList.add('tappable');
+    const together = guided ? 0 : groupOf(b).length;
     tools.innerHTML = guided
       ? '<button data-a="more">🔍 Find more</button><button data-a="unpick" class="primary">Done</button>'
-      : '<button data-a="move">✋ Move</button><button data-a="more">🔍 Find more</button><button data-a="unplace">↩ To tray</button><button data-a="unpick">✕</button>';
+      : '<button data-a="move">✋ Move</button>' + (together > 1 ? `<button data-a="gmove">🧱 Move ${together} together</button>` : '') +
+        '<button data-a="more">🔍 Find more</button><button data-a="unplace">↩ To tray</button><button data-a="unpick">✕</button>';
   }
   // take a placed record off the model (indices in later lift records shift down)
-  function takeOff(b) {
-    const i = placedFree.indexOf(b); if (i < 0) return;
-    placedFree.splice(i, 1);
-    for (const q of placedFree) if (q.lift) q.lift = { dy: q.lift.dy, ids: q.lift.ids.filter(j => j !== i).map(j => j > i ? j - 1 : j) };
-    const g = meshOf(b); if (g) solid.remove(g);
-    used.set(key(b.p, b.c), used.get(key(b.p, b.c)) - 1);
+  function takeOff(b) { takeOffMany([b]); }
+  function takeOffMany(list) {
+    for (const b of list) {
+      const i = placedFree.indexOf(b); if (i < 0) continue;
+      placedFree.splice(i, 1);
+      for (const q of placedFree) if (q.lift) q.lift = { dy: q.lift.dy, ids: q.lift.ids.filter(j => j !== i).map(j => j > i ? j - 1 : j) };
+      const g = meshOf(b); if (g) solid.remove(g);
+      used.set(key(b.p, b.c), used.get(key(b.p, b.c)) - 1);
+    }
     rebuildOcc(); prog.free = placedFree; ui.save();
   }
+
+  // ---- move a built-up group (a sub-assembly) as one ----
+  let gmove = null;   // { recs: [{p, c, r, dx, dy, dz}], gw, gd, from: the records as they were }
+  function groupOf(b) {          // everything joined to b through studs, above or below
+    const out = new Set([b]), todo = [b];
+    while (todo.length) {
+      const a = todo.pop(), h = partOf(a.p).h;
+      for (const [x, z] of colsOf(a)) for (const y of [a.y - 1, a.y + h]) {
+        const i = occ.get(x + ',' + y + ',' + z), q = i === undefined ? null : placedFree[i];
+        if (q && !out.has(q)) { out.add(q); todo.push(q); }
+      }
+    }
+    return [...out];
+  }
+  const groupRecs = at => gmove.recs.map(q => ({ p: q.p, c: q.c, r: q.r, x: at.x + q.dx, y: at.y + q.dy, z: at.z + q.dz }));
+  const groupFits = at => groupRecs(at).every(q => cellsOf(q).every(k => !occ.has(k)));
+  function groupRest(at) {      // lowest level where every piece clears what's under it
+    let y = 1;
+    groupRecs({ ...at, y: 0 }).forEach((q, i) => { y = Math.max(y, restLevel(q) - gmove.recs[i].dy); });
+    return y;
+  }
+  function startGroupMove() {
+    if (!picked || guided) return;
+    const grp = groupOf(picked.b); unpick();
+    const minX = Math.min(...grp.map(q => q.x)), minY = Math.min(...grp.map(q => q.y)), minZ = Math.min(...grp.map(q => q.z));
+    let gw = 0, gd = 0;
+    grp.forEach(q => { const { fw, fd } = footprint(partOf(q.p), q.r); gw = Math.max(gw, q.x - minX + fw); gd = Math.max(gd, q.z - minZ + fd); });
+    gmove = {
+      recs: grp.map(q => ({ p: q.p, c: q.c, r: q.r, dx: q.x - minX, dy: q.y - minY, dz: q.z - minZ })), gw, gd,
+      from: grp.map(q => { const o = { ...q }; delete o.lift; delete o.grp; delete o.from; return o; }),
+    };
+    takeOffMany(grp);
+    selected = null; renderTray(); freeTools();
+    showGroup({ x: minX, y: minY, z: minZ });
+    navigator.vibrate?.(15); sound('tick');
+  }
+  function showGroup(at) {
+    if (!preview?.userData.group) {
+      if (preview) scene.remove(preview);
+      preview = new THREE.Group(); preview.userData.group = true;
+      gmove.recs.forEach(q => { const g = makePiece(q.p, q.c, { rot: q.r, ghost: true }); placeAt(g, q.dx, q.dy, q.dz); preview.add(g); });
+      scene.add(preview);
+    }
+    preview.position.set(at.x, at.y * PLATE, at.z);
+    preview.updateMatrixWorld(true);
+    preview.userData.b = { x: at.x, y: at.y, z: at.z };
+    tools.querySelector('[data-a=place]').disabled = false;
+    tools.querySelector('[data-a=up]').disabled = false;
+    tools.querySelector('[data-a=down]').disabled = at.y <= 1;
+    ui.callout(groupFits(at)
+      ? `<span class="grow">Moving <b>${gmove.recs.length} pieces</b> together: drag them, <b>⟳</b> to turn, <b>▲ ▼</b> for the level, then <b>Place</b>.</span>`
+      : `<span class="grow">Something is in the way. Drag it somewhere else or raise it with <b>▲</b>.</span>`);
+  }
+  function rotateGroup() {
+    const at = preview.userData.b;
+    gmove.recs = gmove.recs.map(q => {      // a quarter turn of the whole group, the same way single pieces turn
+      const { fd } = footprint(partOf(q.p), q.r);
+      return { ...q, dx: gmove.gd - (q.dz + fd), dz: q.dx, r: (q.r + 1) % 4 };
+    });
+    [gmove.gw, gmove.gd] = [gmove.gd, gmove.gw];
+    scene.remove(preview); preview = null;
+    const x = Math.min(at.x, plateN + BENCH - gmove.gw), z = Math.min(at.z, plateN - gmove.gd);
+    showGroup({ x, z, y: Math.max(at.y, groupRest({ x, z })) });
+  }
+  function placeGroup() {
+    const at = preview.userData.b;
+    if (!groupFits(at)) { sound('bad'); ui.toast('Something is in the way'); return; }
+    const id = Date.now(), recs = groupRecs(at);
+    recs.forEach(q => { q.grp = id; });
+    recs[recs.length - 1].from = gmove.from;    // so Undo can put the group back
+    gmove = null; clearPreview();
+    recs.forEach(q => { placedFree.push(q); use(q.p, q.c); addSolid(q, true); });
+    rebuildOcc(); sound('snap'); navigator.vibrate?.(20);
+    prog.free = placedFree; ui.save(); renderTray(); freeTools();
+  }
+  function cancelGroup() {
+    if (!gmove) return;
+    const from = gmove.from; gmove = null; clearPreview();
+    from.forEach(q => { placedFree.push(q); use(q.p, q.c); addSolid(q, false); });
+    rebuildOcc(); prog.free = placedFree; ui.save(); renderTray(); freeTools();
+  }
+  // a piece moved on its own no longer belongs to a group move that Undo could reverse
+  const ungroup = id => { if (id) placedFree.forEach(q => { if (q.grp === id) { delete q.grp; delete q.from; } }); };
   function startMove() {
     if (!picked || guided) return;
-    const b = picked.b; unpick();
+    const b = picked.b; unpick(); ungroup(b.grp);
     takeOff(b);
     moving = { ...b }; delete moving.lift;
     selected = key(b.p, b.c); previewRot = b.r;
@@ -493,7 +618,7 @@ export function startBuild({ set, prog, ui, onExit }) {
         const m = materialFor(g.userData.b.c, { ghost: true });
         g.children[0].material = g.userData.match ? m.clone() : m;
       });
-    } else { unpick(); if (moving) { const m = moving; moving = null; if (selected !== key(m.p, m.c)) ui.toast('Moved piece went back to the tray'); } clearPreview(); freeTools(); }
+    } else { if (gmove) cancelGroup(); unpick(); if (moving) { const m = moving; moving = null; if (selected !== key(m.p, m.c)) ui.toast('Moved piece went back to the tray'); } clearPreview(); freeTools(); }
   }
 
   tools.addEventListener('click', (e) => {
@@ -507,15 +632,18 @@ export function startBuild({ set, prog, ui, onExit }) {
       ui.ask('Take the model apart and start the build again?').then(ok => { if (ok) { prog.step = 0; prog.stepPlaced = []; ui.save(); ui.reopen(); } });
     } else if (a === 'free') { prog.freeBuild = true; prog.free = []; ui.save(); ui.reopen(); }
     else if (a === 'exit') onExit();
+    else if (a === 'rot' && gmove && preview) rotateGroup();
     else if (a === 'rot') { previewRot = (previewRot + 1) % 4; if (preview) { const b = preview.userData.b; showPreview(candidate(new THREE.Vector3(b.x + 0.5, 0, b.z + 0.5), b.y)); } }
+    else if ((a === 'up' || a === 'down') && gmove && preview) { const at = preview.userData.b; showGroup({ ...at, y: Math.max(1, at.y + (a === 'up' ? 1 : -1)) }); }
     else if (a === 'up') nudge(1);
     else if (a === 'down') nudge(-1);
-    else if (a === 'place') placeFree();
+    else if (a === 'place') gmove ? placeGroup() : placeFree();
     else if (a === 'undo') undoFree();
-    else if (a === 'cancel') cancelMove();
+    else if (a === 'cancel') gmove ? cancelGroup() : cancelMove();
     else if (a === 'move') startMove();
+    else if (a === 'gmove') startGroupMove();
     else if (a === 'more') { const n = picked?.num; if (n) openFind(String(n)); }
-    else if (a === 'unplace') { const b = picked?.b; if (!b) return; unpick(); takeOff(b); sound('tick'); ui.toast('Back in the tray'); renderTray(); freeTools(); }
+    else if (a === 'unplace') { const b = picked?.b; if (!b) return; unpick(); ungroup(b.grp); takeOff(b); sound('tick'); ui.toast('Back in the tray'); renderTray(); freeTools(); }
     else if (a === 'unpick') { unpick(); if (guided) showStep(); else freeTools(); }
   });
 
@@ -546,9 +674,18 @@ export function startBuild({ set, prog, ui, onExit }) {
     if (press && down && Math.hypot(e.clientX - down.x, e.clientY - down.y) > 8) { clearTimeout(press.t); press = null; }
     if (!drag || e.pointerId !== drag.id || !preview) return;
     const pt = rayToPlane(e.clientX, e.clientY, drag.y0); if (!pt) return;
-    const o = preview.userData.b, { fw, fd } = footprint(partOf(o.p), o.r), n = size.x;
-    const x = THREE.MathUtils.clamp(Math.round(pt.x + drag.dx), 0, n - fw);
-    const z = THREE.MathUtils.clamp(Math.round(pt.z + drag.dz), 0, n - fd);
+    const o = preview.userData.b;
+    if (gmove) {
+      const x = THREE.MathUtils.clamp(Math.round(pt.x + drag.dx), 0, plateN + BENCH - gmove.gw);
+      const z = THREE.MathUtils.clamp(Math.round(pt.z + drag.dz), 0, plateN - gmove.gd);
+      if (x === o.x && z === o.z) return;
+      const rest = groupRest({ x, z });       // keep its level if it fits there (to slide under), else sit on top
+      showGroup({ x, z, y: drag.y < rest && groupFits({ x, z, y: drag.y }) ? drag.y : rest });
+      return;
+    }
+    const { fw, fd } = footprint(partOf(o.p), o.r);
+    const x = THREE.MathUtils.clamp(Math.round(pt.x + drag.dx), 0, plateN + BENCH - fw);
+    const z = THREE.MathUtils.clamp(Math.round(pt.z + drag.dz), 0, plateN - fd);
     if (x === o.x && z === o.z) return;
     const b = { ...o, x, z };
     b.y = Math.min(drag.y, restLevel(b));     // keep its level (so it can slide under), but never float
@@ -571,6 +708,12 @@ export function startBuild({ set, prog, ui, onExit }) {
         sound('bad');
         ui.toast(selected ? 'Not that piece — look again' : `Find the ${colorInfo(g.userData.b.c).name} ${partOf(g.userData.b.p).name} in your tray`);
       }
+    } else if (gmove) {
+      if (preview && pick(e.clientX, e.clientY, [preview]).length) return;   // only Place places
+      const hit = pick(e.clientX, e.clientY, [base, solid])[0]; if (!hit) return;
+      const x = THREE.MathUtils.clamp(Math.round(hit.point.x - gmove.gw / 2), 0, plateN + BENCH - gmove.gw);
+      const z = THREE.MathUtils.clamp(Math.round(hit.point.z - gmove.gd / 2), 0, plateN - gmove.gd);
+      showGroup({ x, z, y: groupRest({ x, z }) });
     } else if (!selected || (moving && !preview)) {
       const b = solidAt(e.clientX, e.clientY); if (b) pickPiece(b);
     } else if (selected) {
@@ -616,5 +759,6 @@ export function startBuild({ set, prog, ui, onExit }) {
     stage.canvas.removeEventListener('pointerup', onUp);
     stage.canvas.removeEventListener('pointercancel', endDrag);
     controls.enabled = true;
+    benchBtn?.cleanup();
   };
 }

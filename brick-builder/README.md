@@ -21,6 +21,7 @@ Over HTTPS (for example GitHub Pages) it can be added to the home screen and wor
 - **Free build**: for imported sets, and for any set once it's finished. Tap the baseplate, use **Rotate**, then **Place**.
 - **Find a piece**: tap 🔍 Find in the tray and type the number printed under the piece in the manual's parts list (like 4211613), a part number, or words such as "brown corner". Or tap that number (or its picture) in the manual viewer.
 - **Fix a piece**: tap a placed piece (or press and hold it while a tray piece is selected). It lifts and shows its name, colour and manual number, with **Move** (or just drag it), **Find more** and **To tray**.
+- **Sub-assemblies**: in free build, tap **🛠 Workbench** to swing over to the tan strip beside the baseplate and build a small part there. Tap any piece of it and choose **Move N together** to carry everything joined to it as one: drag it, ⟳ to turn, ▲ ▼ for the level, then **Place**. **Undo** puts it back where it was.
 - Progress saves on the phone. Use the **⋯** menu to skip sorting, switch modes or start over.
 
 ## Adding sets
