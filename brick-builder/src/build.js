@@ -3,7 +3,7 @@
 // (imported from a parts list) open in free build: tap the baseplate to drop pieces.
 import * as THREE from 'three';
 import { stage, newScene, enableOrbit, pick, rayToPlane, sound } from './stage.js';
-import { makePiece, placeAt, materialFor, footprint, getPart, partFromName, colorInfo, thumbnail, PLATE } from './bricks.js';
+import { makePiece, placeAt, materialFor, footprint, cellsCovered, getPart, partFromName, colorInfo, thumbnail, PLATE } from './bricks.js';
 import { inventoryOf } from './sets.js';
 import { lookupElement, elementsFor } from './importer.js';
 import { partPictures } from './manual.js';
@@ -281,16 +281,19 @@ export function startBuild({ set, prog, ui, onExit }) {
   // lifts the blocking pieces (and everything resting on them).
   let preview = null, previewRot = 0;
   const placedFree = prog.free || [];
+  // the stud columns a placed piece covers (its real shape, not its bounding box)
+  const colsOf = b => cellsCovered(partOf(b.p), b.r).map(([x, z]) => [b.x + x, b.z + z]);
   const cellsOf = (b, dy = 0) => {
-    const p = partOf(b.p), { fw, fd } = footprint(p, b.r), out = [];
-    for (let x = b.x; x < b.x + fw; x++) for (let z = b.z; z < b.z + fd; z++)
-      for (let y = b.y + dy; y < b.y + dy + p.h; y++) out.push(x + ',' + y + ',' + z);
+    const h = partOf(b.p).h, out = [];
+    for (const [x, z] of colsOf(b)) for (let y = b.y + dy; y < b.y + dy + h; y++) out.push(x + ',' + y + ',' + z);
     return out;
   };
   function rebuildOcc() { occ.clear(); placedFree.forEach((b, i) => cellsOf(b).forEach(k => occ.set(k, i))); }
   const overlapXZ = (a, b) => {
     const fa = footprint(partOf(a.p), a.r), fb = footprint(partOf(b.p), b.r);
-    return a.x < b.x + fb.fw && b.x < a.x + fa.fw && a.z < b.z + fb.fd && b.z < a.z + fa.fd;
+    if (!(a.x < b.x + fb.fw && b.x < a.x + fa.fw && a.z < b.z + fb.fd && b.z < a.z + fa.fd)) return false;
+    const cols = new Set(colsOf(a).map(c => c.join(',')));
+    return colsOf(b).some(c => cols.has(c.join(',')));
   };
   // Which placed pieces must move, and by how much, for b to fit. null = no room.
   function liftPlan(b) {

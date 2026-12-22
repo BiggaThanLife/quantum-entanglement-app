@@ -354,6 +354,18 @@ export function materialFor(colorId, opts = {}) {
 }
 
 // Footprint of a part on the stud grid for rotation r (0..3, quarter turns).
+// The stud cells a part really covers, as world offsets from its min corner after
+// rotation r (an L-shaped corner leaves its notch free; wedges skip cells they barely touch).
+export function cellsCovered(p, r = 0) {
+  const shape = p.kind === 'corner' ? null : outline(p), a = p.kind === 'corner' ? (p.w >= 4 ? 2 : 1) : 0, out = [];
+  for (let i = 0; i < p.w; i++) for (let j = 0; j < p.d; j++) {
+    if (p.kind === 'corner' && !(i < a || j < a)) continue;
+    if (shape && !inPoly(shape, i + 0.5, j + 0.5)) continue;
+    const [x, z] = [[i, j], [p.d - 1 - j, i], [p.w - 1 - i, p.d - 1 - j], [j, p.w - 1 - i]][((r % 4) + 4) % 4];
+    out.push([x, z]);
+  }
+  return out;
+}
 export function footprint(p, r = 0) { return r % 2 ? { fw: p.d, fd: p.w } : { fw: p.w, fd: p.d }; }
 
 // A placed piece: group whose position is the min corner of its footprint.
