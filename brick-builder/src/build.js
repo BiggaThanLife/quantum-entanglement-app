@@ -3,12 +3,13 @@
 // (imported from a parts list) open in free build: tap the baseplate to drop pieces.
 import * as THREE from 'three';
 import { stage, newScene, enableOrbit, pick, rayToPlane, sound } from './stage.js';
-import { makePiece, placeAt, materialFor, footprint, cellsCovered, getPart, partFromName, colorInfo, thumbnail, PLATE } from './bricks.js';
+import { makePiece, placeAt, setRotation, materialFor, footprint, cellsCovered, partDef, geometryFor, colorInfo, thumbnail, PLATE } from './bricks.js';
+import { compare, openShapeFix, POOR } from './shapefix.js';
 import { inventoryOf } from './sets.js';
 import { lookupElement, elementsFor } from './importer.js';
 import { partPictures } from './manual.js';
 
-const partOf = id => getPart(id) || partFromName(id, id);
+const partOf = id => partDef(id);
 const key = (p, c) => p + '/' + c;
 
 export function startBuild({ set, prog, ui, onExit }) {
@@ -137,6 +138,7 @@ export function startBuild({ set, prog, ui, onExit }) {
       el.addEventListener('click', onClick); tray.appendChild(el); return el;
     };
     const findChip = add('find', '<div class="ico">🔍</div><div class="nm">Find</div>', 'Find a piece', () => openFind());
+    if (pics.size) add('find check', `<div class="ico">🧩</div><div class="nm">${checking ? 'Checking…' : 'Check shapes'}</div>`, 'Check the pieces against the manual', () => checkShapes());
     if (openColor === null) {
       const folders = [...byColor].sort((a, b) => colorInfo(a[0]).name.localeCompare(colorInfo(b[0]).name));
       for (const [c, list] of folders) {
@@ -151,11 +153,12 @@ export function startBuild({ set, prog, ui, onExit }) {
       const ci = colorInfo(openColor);
       add('back', `<div class="arrow">‹</div><div class="sw" style="background:${ci.hex}"></div><div class="nm">All colours</div>`,
         'Back to all colours', () => { openColor = null; renderTray(); });
-      tray.insertBefore(tray.lastChild, findChip);   // back chip first, then Find
+      tray.insertBefore(tray.lastChild, findChip);   // back chip first, then Find (and Check shapes)
       const list = byColor.get(openColor).sort((a, b) => (needs.has(b[0]) - needs.has(a[0])) || partOf(a[1].p).name.localeCompare(partOf(b[1].p).name));
       for (const [k, it] of list) {
-        const el = add((selected === k ? 'sel' : '') + (needs.has(k) ? ' need' : ''),
-          `<img src="${picOf(it.p, it.c)}" alt=""><div class="ct">×${left(k)}</div><div class="nm">${partOf(it.p).name}</div>`,
+        const warn = scores.get(it.p) < POOR;
+        const el = add((selected === k ? 'sel' : '') + (needs.has(k) ? ' need' : '') + (warn ? ' warn' : ''),
+          `<img src="${picOf(it.p, it.c)}" alt="">${warn ? '<i class="wmark" title="Looks different from the manual">⚠</i>' : ''}<div class="ct">×${left(k)}</div><div class="nm">${partOf(it.p).name}</div>`,
           `${ci.name} ${partOf(it.p).name}`, () => { selected = selected === k ? null : k; onSelect(); });
         el.dataset.k = k;
       }
@@ -176,6 +179,74 @@ export function startBuild({ set, prog, ui, onExit }) {
     if (pics.size && !closed) renderTray();
   });
   let closed = false;
+
+  // ---- shape check: compare every piece with its picture in the manual, and fix shapes ----
+  // part id -> how well the model matches the manual picture (0..1), kept between visits
+  const SCORE_KEY = 'bb.shapescore.v1.' + set.id;
+  const scores = new Map(Object.entries((() => { try { return JSON.parse(localStorage.getItem(SCORE_KEY)) || {}; } catch { return {}; } })()));
+  const saveScores = () => { try { localStorage.setItem(SCORE_KEY, JSON.stringify(Object.fromEntries(scores))); } catch {} };
+  if (window.__bb) window.__bb.scores = scores;   // test hook
+  let checking = false;
+  async function checkShapes() {
+    if (checking) return;
+    checking = true; renderTray();
+    const todo = [], seen = new Set();
+    for (const [k, it] of inv) if (pics.has(k) && !seen.has(it.p)) { seen.add(it.p); todo.push([k, it]); }
+    let n = 0;
+    for (const [k, it] of todo) {
+      if (closed) return;
+      if (!scores.has(it.p)) scores.set(it.p, (await compare(geometryFor(it.p), pics.get(k))).score);
+      if (++n % 4 === 0 || n === todo.length) {
+        ui.callout(`<span class="grow">Checking the pieces against the manual… <b>${n} / ${todo.length}</b></span>`);
+        await new Promise(r => setTimeout(r));
+      }
+    }
+    checking = false; saveScores();
+    renderTray(); guided ? showStep() : freeTools();
+    showChecked(todo);
+  }
+  function showChecked(todo) {
+    const bad = todo.filter(([, it]) => scores.get(it.p) < POOR).sort((a, b) => scores.get(a[1].p) - scores.get(b[1].p));
+    closeFind();
+    sheet = document.createElement('div');
+    sheet.className = 'findSheet';
+    sheet.innerHTML = `<div class="fbar"><b class="ftitle">🧩 Shape check</b><button class="x" aria-label="Close">✕</button></div>
+      <div class="fhint">${bad.length ? `<b>${bad.length}</b> of ${todo.length} pieces look different from their picture in the manual. Tap one to compare and fix it. Pieces are marked ⚠ in the tray.`
+        : `All ${todo.length} pieces that have a picture in the manual match it.`}</div>
+      <div class="flist">${bad.map(([k, it]) => `<button class="frow" data-k="${esc(k)}"><img src="${pics.get(k)}" alt=""><img src="${thumbnail(it.p, it.c)}" alt="">
+        <span><b>${esc(partOf(it.p).name)}</b><small>${esc(colorInfo(it.c).name)} · ${Math.round(scores.get(it.p) * 100)}% match</small></span><em>Fix</em></button>`).join('')}</div>`;
+    document.body.appendChild(sheet);
+    sheet.querySelector('.x').onclick = closeFind;
+    sheet.addEventListener('click', e => {
+      if (e.target === sheet) return closeFind();
+      const b = e.target.closest('.frow'); if (!b) return;
+      closeFind(); openFixer(b.dataset.k, () => showChecked(todo));
+    });
+  }
+  function openFixer(k, after) {
+    const it = inv.get(k);
+    openShapeFix({ id: it.p, colorId: it.c, manualUrl: pics.get(k) || null,
+      onSaved: id => {
+        const b = picked?.b; scores.delete(id); refreshPart(id); ui.toast('Shape saved: every one of these pieces now uses it');
+        saveScores();
+        if (pics.has(k)) compare(geometryFor(id), pics.get(k)).then(r => { scores.set(id, r.score); saveScores(); renderTray(); });
+        if (b) pickPiece(b);
+      },
+      onAccept: id => { scores.set(id, 1); saveScores(); renderTray(); ui.toast('OK: no more warnings for this piece'); if (picked?.b.p === id) pickPiece(picked.b); },
+      onClose: after });
+  }
+  // redraw every copy of a part after its shape changed
+  function refreshPart(id) {
+    id = String(id);
+    if (picked?.b.p === id) unpick();
+    if (preview && !preview.userData.group) clearPreview();
+    for (const grp of [solid, ghosts]) grp.children.forEach(g => {
+      if (g.userData.partId !== id) return;
+      g.children[0].geometry = geometryFor(id); g.userData.part = partOf(id); setRotation(g, g.userData.rot);
+    });
+    if (!guided) rebuildOcc();
+    renderTray();
+  }
 
   // open the folder holding a piece (used by Hint, Find and the step list)
   function revealInTray(k, flash) {
@@ -490,11 +561,16 @@ export function startBuild({ set, prog, ui, onExit }) {
     ui.callout(`<img class="cimg" src="${picOf(b.p, b.c)}" alt=""><span class="grow"><b>${esc(name)}</b><br><small>${esc(col)} · #${esc(num)}${els.length > 1 ? ' (or ' + els.slice(1, 3).join(', ') + ')' : ''}</small></span>` +
       `<span class="ctake">${n > 0 ? `Take one<br><b>×${n}</b>` : 'None<br>left'}</span>`);
     callEl.classList.add('tappable');
+    const pk = key(b.p, b.c);
+    if (pics.has(pk)) (scores.has(b.p) ? Promise.resolve({ score: scores.get(b.p) }) : compare(geometryFor(b.p), pics.get(pk))).then(r => {
+      if (!scores.has(b.p)) { scores.set(b.p, r.score); saveScores(); }
+      if (picked?.b === b && r.score < POOR) callEl.querySelector('.grow small')?.insertAdjacentHTML('afterend', '<small class="cwarn">⚠ Looks different from the manual: tap 🧩 Shape</small>');
+    });
     const together = guided ? 0 : groupOf(b).length;
     tools.innerHTML = guided
-      ? '<button data-a="more">🔍 Find more</button><button data-a="unpick" class="primary">Done</button>'
+      ? '<button data-a="more">🔍 Find more</button><button data-a="shape">🧩 Shape</button><button data-a="unpick" class="primary">Done</button>'
       : '<button data-a="move">✋ Move</button>' + (together > 1 ? `<button data-a="gmove">🧱 Move ${together} together</button>` : '') +
-        '<button data-a="more">🔍 Find more</button><button data-a="unplace">↩ To tray</button><button data-a="unpick">✕</button>';
+        '<button data-a="more">🔍 Find more</button><button data-a="unplace">↩ To tray</button><button data-a="shape">🧩 Shape</button>';
   }
   // take a placed record off the model (indices in later lift records shift down)
   function takeOff(b) { takeOffMany([b]); }
@@ -642,6 +718,7 @@ export function startBuild({ set, prog, ui, onExit }) {
     else if (a === 'cancel') gmove ? cancelGroup() : cancelMove();
     else if (a === 'move') startMove();
     else if (a === 'gmove') startGroupMove();
+    else if (a === 'shape') { const b = picked?.b; if (b) openFixer(key(b.p, b.c)); }
     else if (a === 'more') { const n = picked?.num; if (n) openFind(String(n)); }
     else if (a === 'unplace') { const b = picked?.b; if (!b) return; unpick(); ungroup(b.grp); takeOff(b); sound('tick'); ui.toast('Back in the tray'); renderTray(); freeTools(); }
     else if (a === 'unpick') { unpick(); if (guided) showStep(); else freeTools(); }

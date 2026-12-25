@@ -1,5 +1,5 @@
 import { initStage, newScene } from './stage.js';
-import { loadCatalog, loadBlenderModels, thumbnail, modelThumbnail, getPart, partFromName } from './bricks.js';
+import { loadCatalog, loadBlenderModels, thumbnail, modelThumbnail, partDef } from './bricks.js';
 import { allSets, inventoryOf, pieceCount, getProgress, saveProgress, resetProgress, saveImportedSet, deleteImportedSet, loadImportedSets } from './sets.js';
 import { startSort } from './sort.js';
 import { startBuild } from './build.js';
@@ -40,7 +40,7 @@ function renderHome() {
   for (const set of allSets()) {
     const inv = inventoryOf(set);
     const big = [...inv].sort((a, b) => {
-      const pa = getPart(a.p) || partFromName(a.p, a.p), pb = getPart(b.p) || partFromName(b.p, b.p);
+      const pa = partDef(a.p), pb = partDef(b.p);
       return pb.w * pb.d * pb.h - pa.w * pa.d * pa.h;
     })[0];
     const pr = progressOf(set), phase = getProgress(set.id)?.phase;

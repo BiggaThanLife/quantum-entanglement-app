@@ -36,6 +36,24 @@ const PARTS = new Map();
 export const getPart = (id) => PARTS.get(String(id));
 export function registerPart(def) { PARTS.set(String(def.id), def); return def; }
 
+// Shape fixes the player saved in the shape fixer ({ partId: changes }), kept on this
+// device. They win over the shape read from the part's name and over Blender models.
+const SHAPES_KEY = 'bb.shapes.v1';
+let SHAPES = {};
+try { SHAPES = JSON.parse(localStorage.getItem(SHAPES_KEY)) || {}; } catch { SHAPES = {}; }
+export const shapeFix = id => SHAPES[String(id)] || null;
+// the part as the game first worked it out, before any fix
+export const baseDef = id => getPart(id) || partFromName(id, id);
+// the part as the game draws it
+export function partDef(id) { const d = baseDef(id), f = SHAPES[String(id)]; return f ? { ...d, ...f } : d; }
+export function setShapeFix(id, fix) {
+  id = String(id);
+  if (fix && Object.keys(fix).length) SHAPES[id] = fix; else delete SHAPES[id];
+  try { localStorage.setItem(SHAPES_KEY, JSON.stringify(SHAPES)); } catch {}
+  geoCache.delete(id);
+  for (const k of [...thumbCache.keys()]) if (k.startsWith(id + '/') || k.startsWith('model:')) thumbCache.delete(k);
+}
+
 // Work out a part's shape from its catalogue name ("Brick 1 x 2 x 2", "Plate Round 1 x 1",
 // "Tile Round 1 x 1 with Bee Print", "Plant, Fern", "Bar 4L"...). Families that share a
 // shape get a matching generated model; anything unrecognised becomes a plain stand-in.
@@ -96,6 +114,7 @@ function features(n) {
   if (/Vertical Bar\b/i.test(n)) f.vbar = true;
   if (/Ingot|Gold Bar|Sloped Walls/i.test(n)) f.ingot = true;
   if (/Handle/i.test(n)) f.handle = true;
+  if (/Side Supports?/i.test(n)) f.supports = true;
   const hole = n.match(/with (\d+) x (\d+) Opening/i);
   if (hole) f.opening = +hole[1];
   return f;
@@ -148,7 +167,9 @@ function boxGeo(w, h, d) {
   return g;
 }
 let OPEN = false;   // draw hollow ("open") studs while building one part
+let NOSTUDS = false;   // a fixed shape that has no studs at all
 function studGeo(x, y, z) {
+  if (NOSTUDS) return null;
   if (OPEN) {        // a tube: open-ended wall and a ring on top
     const wall = new THREE.CylinderGeometry(STUD_R, STUD_R, STUD_H, 20, 1, true); wall.translate(x, y + STUD_H / 2, z);
     const ring = new THREE.RingGeometry(STUD_R * 0.55, STUD_R, 20); ring.rotateX(-Math.PI / 2); ring.translate(x, y + STUD_H, z);
@@ -194,7 +215,7 @@ function slopeGeo(w, h, d) {
 }
 
 // Merge pieces of geometry made by different three.js helpers into one.
-const fuse = list => mergeGeometries(list.map(g => { if (g.index) g = g.toNonIndexed(); g.deleteAttribute('uv'); return g; }));
+const fuse = list => mergeGeometries(list.filter(Boolean).map(g => { if (g.index) g = g.toNonIndexed(); g.deleteAttribute('uv'); return g; }));
 function studsWithin(w, d, top, keep = () => true) {
   const out = [];
   for (let i = 0; i < w; i++) for (let j = 0; j < d; j++) if (keep(i + 0.5, j + 0.5)) out.push(studGeo(i + 0.5, top, j + 0.5));
@@ -206,7 +227,7 @@ const studZ = (p, c, n) => p.centerStuds || n < 2 ? p.d / 2 + (c - (n - 1) / 2) 
 
 function procedural(p) {
   const h = p.h * PLATE, w = p.w, d = p.d, parts = [];
-  OPEN = !!p.openStuds;
+  OPEN = !!p.openStuds; NOSTUDS = !!p.noStuds;
   switch (p.kind) {
     case 'slope':
       parts.push(slopeGeo(w, h, d), ...studsWithin(w, 1, h));
@@ -261,10 +282,18 @@ function procedural(p) {
       g.rotateX(Math.PI / 2); g.translate(0.5, 0.2, d / 2); parts.push(g);
       break;
     }
-    case 'panel': { // a thin wall along the long side on a low ledge
-      const wall = new THREE.BoxGeometry(0.22, h - 0.005, d - GAP); wall.translate(w / 2, h / 2, d / 2);
-      const ledge = boxGeo(w, PLATE * 0.5, d);
-      parts.push(wall, ledge);
+    case 'panel': { // a plate-thick base, a thin wall along the back, studs on top
+      const t = 0.2, top = h - PLATE * 0.5;
+      const base = boxGeo(w, PLATE, d);
+      const wall = new THREE.BoxGeometry(t, h - 0.005, d - GAP); wall.translate(w - GAP / 2 - t / 2, h / 2, d / 2);
+      parts.push(base, wall);
+      if (p.supports) for (const z of [GAP / 2, d - GAP / 2 - t]) {   // side walls, wide at the bottom, narrow at the top
+        const sh = new THREE.Shape([[0, PLATE], [w - GAP, PLATE], [w - GAP, top], [Math.max(0, w - GAP - 0.45), top]].map(([a, b]) => new THREE.Vector2(a, b)));
+        const g = new THREE.ExtrudeGeometry(sh, { depth: t, bevelEnabled: false }); g.translate(GAP / 2, 0, z); parts.push(g);
+      }
+      if (h >= PLATE * 3 && !/Glass|Window/i.test(p.name || '')) {
+        const cap = boxGeo(w, PLATE * 0.5, d); cap.translate(0, top, 0); parts.push(cap, ...studsWithin(w, d, h));
+      }
       break;
     }
     case 'dish': { // shallow dome with a stud on top
@@ -336,17 +365,30 @@ function procedural(p) {
     }
   }
   if (p.vbar) { const g = new THREE.CylinderGeometry(0.16, 0.16, 1.2, 12); g.translate(w / 2, h + 0.6, d / 2); parts.push(g); }
-  OPEN = false;
-  return fuse(parts);
+  OPEN = false; NOSTUDS = false;
+  const g = fuse(parts);
+  if (p.mirror) {               // its mirror image: flip across the width and turn the triangles back outward
+    g.scale(-1, 1, 1); g.translate(w, 0, 0);
+    const pos = g.attributes.position, nor = g.attributes.normal;
+    for (let i = 0; i < pos.count; i += 3) for (const a of [pos, nor]) {
+      const x = a.getX(i + 1), y = a.getY(i + 1), z = a.getZ(i + 1);
+      a.setXYZ(i + 1, a.getX(i + 2), a.getY(i + 2), a.getZ(i + 2)); a.setXYZ(i + 2, x, y, z);
+    }
+  }
+  return g;
 }
 
 export function geometryFor(partId) {
   const id = String(partId);
+  if (SHAPES[id]) {
+    if (!geoCache.has(id)) geoCache.set(id, procedural(partDef(id)));
+    return geoCache.get(id);
+  }
   if (glbGeo.has(id)) return glbGeo.get(id);
   // printed variants ("98138pr0428") and old letter suffixes share the plain part's Blender model
   const plain = id.replace(/pr\d+.*$/, '');
   for (const alt of [plain, plain.replace(/[a-z]$/, ''), plain + 'a', plain + 'b']) if (alt !== id && glbGeo.has(alt)) return glbGeo.get(alt);
-  if (!geoCache.has(id)) geoCache.set(id, procedural(getPart(id) || partFromName(id, id)));
+  if (!geoCache.has(id)) geoCache.set(id, procedural(partDef(id)));
   return geoCache.get(id);
 }
 
@@ -372,7 +414,8 @@ export function cellsCovered(p, r = 0) {
   for (let i = 0; i < p.w; i++) for (let j = 0; j < p.d; j++) {
     if (p.kind === 'corner' && !(i < a || j < a)) continue;
     if (shape && p.w > 1 && !inPoly(shape, i + 0.5, j + 0.5)) continue;
-    const [x, z] = [[i, j], [p.d - 1 - j, i], [p.w - 1 - i, p.d - 1 - j], [j, p.w - 1 - i]][((r % 4) + 4) % 4];
+    const m = p.mirror ? p.w - 1 - i : i;
+    const [x, z] = [[m, j], [p.d - 1 - j, m], [p.w - 1 - m, p.d - 1 - j], [j, p.w - 1 - m]][((r % 4) + 4) % 4];
     out.push([x, z]);
   }
   return out;
@@ -381,7 +424,7 @@ export function footprint(p, r = 0) { return r % 2 ? { fw: p.d, fd: p.w } : { fw
 
 // A placed piece: group whose position is the min corner of its footprint.
 export function makePiece(partId, colorId, opts = {}) {
-  const p = getPart(partId) || partFromName(partId, partId);
+  const p = partDef(partId);
   const mesh = new THREE.Mesh(geometryFor(partId), materialFor(colorId, opts));
   mesh.castShadow = !opts.ghost; mesh.receiveShadow = true;
   const g = new THREE.Group();
@@ -435,4 +478,35 @@ function snapshot(key, build) {
   const url = thumbR.domElement.toDataURL();
   thumbCache.set(key, url);
   return url;
+}
+
+// ---------- shape check renders ----------
+// A part drawn the way manual parts lists show pieces (flat projection, seen from above at
+// about 30 degrees), from one of four sides. Returns the picture and its coverage mask.
+let shapeR, shapeScene, shapeCam;
+export function procedurals(def) { return procedural(def); }
+export function renderShape({ geo, colorId = 71, az = Math.PI / 4, el = Math.PI / 6, size = 128, picture = true }) {
+  if (!shapeR) {
+    shapeR = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+    shapeScene = new THREE.Scene();
+    shapeScene.add(new THREE.HemisphereLight(0xffffff, 0x667788, 2.2));
+    const d = new THREE.DirectionalLight(0xffffff, 1.6); d.position.set(3, 6, 4); shapeScene.add(d);
+    shapeCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 200);
+  }
+  shapeR.setSize(size, size, false);
+  const mesh = new THREE.Mesh(geo, materialFor(colorId));
+  geo.computeBoundingBox();
+  const c = geo.boundingBox.getCenter(new THREE.Vector3()), r = geo.boundingBox.getSize(new THREE.Vector3()).length() / 2 || 1;
+  shapeCam.position.copy(c).add(new THREE.Vector3(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)).multiplyScalar(r * 4));
+  shapeCam.lookAt(c);
+  Object.assign(shapeCam, { left: -r * 1.05, right: r * 1.05, top: r * 1.05, bottom: -r * 1.05 });
+  shapeCam.updateProjectionMatrix();
+  shapeScene.add(mesh);
+  shapeR.render(shapeScene, shapeCam);
+  shapeScene.remove(mesh);
+  const gl = shapeR.getContext(), px = new Uint8Array(size * size * 4);
+  gl.readPixels(0, 0, size, size, gl.RGBA, gl.UNSIGNED_BYTE, px);
+  const mask = new Uint8Array(size * size);
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) mask[(size - 1 - y) * size + x] = px[(y * size + x) * 4 + 3] > 100 ? 1 : 0;
+  return { mask, size, url: picture ? shapeR.domElement.toDataURL() : null };
 }

@@ -22,6 +22,8 @@ Over HTTPS (for example GitHub Pages) it can be added to the home screen and wor
 - **Find a piece**: tap 🔍 Find in the tray and type the number printed under the piece in the manual's parts list (like 4211613), a part number, or words such as "brown corner". Or tap that number (or its picture) in the manual viewer.
 - **Fix a piece**: tap a placed piece (or press and hold it while a tray piece is selected). It lifts and shows its name, colour and manual number, with **Move** (or just drag it), **Find more** and **To tray**.
 - **Sub-assemblies**: in free build, tap **🛠 Workbench** to swing over to the tan strip beside the baseplate and build a small part there. Tap any piece of it and choose **Move N together** to carry everything joined to it as one: drag it, ⟳ to turn, ▲ ▼ for the level, then **Place**. **Undo** puts it back where it was.
+- **Shape check**: with a manual loaded, tap **🧩 Check shapes** in the tray. Each piece's model is drawn from many angles and its outline compared with the piece's picture in the manual's parts list; pieces that look different get a ⚠ in the tray and are listed worst first.
+- **Fix a shape**: tap **🧩 Shape** on a placed piece's card (or a piece in the shape check list). It shows the manual picture beside the game's model with a match score, suggests shapes that match better, and lets you change the shape, size, studs or mirror it. **Save shape** applies it to every copy of that piece (kept on the phone); **Looks fine** stops the warning; **Back to original** undoes a fix.
 - Progress saves on the phone. Use the **⋯** menu to skip sorting, switch modes or start over.
 
 ## Adding sets

@@ -7,7 +7,7 @@
 import * as THREE from 'three';
 import * as CANNON from 'cannon-es';
 import { stage, newScene, pick, rayToPlane, sound, clack } from './stage.js';
-import { makePiece, footprint, colorInfo, PLATE, getPart, partFromName } from './bricks.js';
+import { makePiece, footprint, colorInfo, PLATE, partDef } from './bricks.js';
 import { inventoryOf } from './sets.js';
 
 const BATCH = 40;
@@ -278,7 +278,7 @@ export function startSort({ set, prog, ui, onDone }) {
   const canvas = stage.canvas;
   const hidePeek = () => { peek.hidden = true; };
   function showPeek(h, x, y) {
-    const { inst } = h.userData, ci = colorInfo(inst.c), part = getPart(inst.p) || partFromName(inst.p, inst.p);
+    const { inst } = h.userData, ci = colorInfo(inst.c), part = partDef(inst.p);
     peek.innerHTML = `<span class="sw" style="background:${ci.hex}"></span><span><b>${ci.name}</b><small>${part.name}</small></span>`;
     peek.hidden = false;
     placePeek(x, y);
