@@ -106,7 +106,7 @@ function features(n) {
   if (top && !side) { f.topStuds = num(top[1]); f.centerStuds = /Center|Jumper/i.test(n); }
   else if (/Jumper|Center Stud\b/i.test(n) && !/Studs/i.test(n)) { f.topStuds = 1; f.centerStuds = true; }
   const br = n.match(/^Bracket (\d+) x (\d+) - (\d+) x (\d+)/i);
-  if (br) f.bracket = Math.max(+br[3], +br[4]);                                  // height of the upright, in studs
+  if (br) { f.bracket = Math.max(+br[3], +br[4]); f.inverted = /Inverted/i.test(n); }   // height of the upright, in studs
   else if (/^Bracket\b/i.test(n)) f.bracket = 2;
   if (/Door Rail/i.test(n)) f.rail = true;
   if (/\bRounded\b/i.test(n) && !/Rounded (Corners|Bottom|Sides|Edge)/i.test(n)) f.rounded = true;
@@ -222,6 +222,63 @@ function studsWithin(w, d, top, keep = () => true) {
   return out;
 }
 
+// One block of a piece built in the shape fixer. x, z, w, d are in studs; y and h in plates
+// (y below 0 hangs under the level the piece sits at).
+//   t: 'box' | 'frame' (a hole straight through) | 'round' | 'slope' | 'cut' (a corner cut off)
+//   dir: 0..3, which way a slope falls or which corner is cut
+//   studs: 'none' | 'top' | 'one' (one, centred);  side: null | '+x' | '-x' | '+z' | '-z';  hollow: open studs
+export function blockGeo(b) {
+  const X = b.x, Z = b.z, Y = b.y * PLATE, W = b.w, D = b.d, H = Math.max(0.05, b.h * PLATE), out = [];
+  const box = (x, y, z, w, h, d) => { const g = new THREE.BoxGeometry(Math.max(0.03, w - GAP), Math.max(0.03, h - 0.005), Math.max(0.03, d - GAP)); g.translate(x + w / 2, y + h / 2, z + d / 2); return g; };
+  const dir = ((b.dir || 0) % 4 + 4) % 4;
+  switch (b.t) {
+    case 'round': { const r = Math.min(W, D) / 2 - GAP / 2, g = new THREE.CylinderGeometry(r, r, H - 0.005, 24); g.scale(W / Math.min(W, D), 1, D / Math.min(W, D)); g.translate(X + W / 2, Y + H / 2, Z + D / 2); out.push(g); break; }
+    case 'frame': {           // the hole runs through the block's thinner side
+      const tb = Math.min(0.3, Math.max(W, D) / 4), th = Math.min(PLATE, H / 4);
+      out.push(box(X, Y, Z, W, th, D), box(X, Y + H - th, Z, W, th, D));
+      if (W <= D) out.push(box(X, Y + th, Z, W, H - 2 * th, tb), box(X, Y + th, Z + D - tb, W, H - 2 * th, tb));
+      else out.push(box(X, Y + th, Z, tb, H - 2 * th, D), box(X + W - tb, Y + th, Z, tb, H - 2 * th, D));
+      break;
+    }
+    case 'slope': {           // high on one side, falling to a low lip on the other
+      const lip = Math.min(H, PLATE * 0.5), along = dir % 2 ? D : W, across = dir % 2 ? W : D;
+      const sh = new THREE.Shape([[0, 0], [along, 0], [along, lip], [Math.min(along, 0.5), H], [0, H]].map(([a, c]) => new THREE.Vector2(a, c)));
+      const g = new THREE.ExtrudeGeometry(sh, { depth: across, bevelEnabled: false });   // falls toward +a, runs along z
+      g.translate(-along / 2, 0, -across / 2); g.rotateY(-dir * Math.PI / 2); g.translate(X + W / 2, Y, Z + D / 2);
+      out.push(g); break;
+    }
+    case 'cut': {             // a corner cut off diagonally (top view)
+      const c = Math.min(W, D), pts = [[[0, 0], [W, 0], [W, D - c], [W - c, D], [0, D]], [[0, 0], [W, 0], [W, D], [c, D], [0, D - c]],
+        [[0, c], [c, 0], [W, 0], [W, D], [0, D]], [[0, 0], [W - c, 0], [W, c], [W, D], [0, D]]][dir];
+      const g = prismXZ(pts.map(([a, e]) => [a, e]), H); g.translate(X, Y, Z); out.push(g); break;
+    }
+    default: out.push(box(X, Y, Z, W, H, D));
+  }
+  const was = OPEN; OPEN = OPEN || !!b.hollow;
+  if (b.studs === 'one') out.push(studGeo(X + W / 2, Y + H, Z + D / 2));
+  else if (b.studs === 'top') {
+    const before = out.length;
+    for (let i = Math.ceil(X - 1e-6); i + 1 <= X + W + 1e-6; i++) for (let j = Math.ceil(Z - 1e-6); j + 1 <= Z + D + 1e-6; j++) out.push(studGeo(i + 0.5, Y + H, j + 0.5));
+    if (out.length === before && W >= 0.6 && D >= 0.6) out.push(studGeo(X + W / 2, Y + H, Z + D / 2));   // off the grid: one in the middle
+  }
+  if (b.side) {               // studs pointing out of one face
+    const alongX = b.side.endsWith('z'), span = alongX ? W : D, lo = alongX ? X : Z;
+    const rows = Math.max(1, Math.floor(H + 0.25)), cols = Math.max(1, Math.floor(span + 1e-6));
+    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+      const g = OPEN ? studGeo(0, -STUD_H / 2, 0) : new THREE.CylinderGeometry(STUD_R, STUD_R, STUD_H, 20);
+      if (!g) continue;
+      const u = lo + span / 2 + (c - (cols - 1) / 2), v = Y + H * (r + 0.5) / rows, o = STUD_H / 2 - 0.01;
+      if (b.side === '+x') { g.rotateZ(-Math.PI / 2); g.translate(X + W + o, v, u); }
+      else if (b.side === '-x') { g.rotateZ(Math.PI / 2); g.translate(X - o, v, u); }
+      else if (b.side === '+z') { g.rotateX(Math.PI / 2); g.translate(u, v, Z + D + o); }
+      else { g.rotateX(-Math.PI / 2); g.translate(u, v, Z - o); }
+      out.push(g);
+    }
+  }
+  OPEN = was;
+  return out.filter(Boolean);
+}
+
 // where the c-th of n studs along a part's length goes
 const studZ = (p, c, n) => p.centerStuds || n < 2 ? p.d / 2 + (c - (n - 1) / 2) : 0.5 + c * (p.d - 1) / (n - 1);
 
@@ -282,7 +339,10 @@ function procedural(p) {
       g.rotateX(Math.PI / 2); g.translate(0.5, 0.2, d / 2); parts.push(g);
       break;
     }
-    case 'panel': { // a plate-thick base, a thin wall along the back, studs on top
+    case 'panel': if (/^Window\b/i.test(p.name || '') && h >= PLATE * 3) {   // a window: sill, top and two posts round an opening
+      parts.push(...blockGeo({ t: 'frame', x: 0, z: 0, y: 0, w, d, h: p.h, studs: 'top' }));
+      break;
+    } else { // a plate-thick base, a thin wall along the back, studs on top
       const t = 0.2, top = h - PLATE * 0.5;
       const base = boxGeo(w, PLATE, d);
       const wall = new THREE.BoxGeometry(t, h - 0.005, d - GAP); wall.translate(w - GAP / 2 - t / 2, h / 2, d / 2);
@@ -296,6 +356,9 @@ function procedural(p) {
       }
       break;
     }
+    case 'custom':              // built from blocks in the shape fixer
+      for (const b of p.blocks || []) parts.push(...blockGeo(b));
+      break;
     case 'dish': { // shallow dome with a stud on top
       const r = w / 2 - GAP, g = new THREE.SphereGeometry(r, 28, 10, 0, Math.PI * 2, 0, Math.PI / 2);
       g.scale(1, h / r, 1); g.translate(w / 2, 0, d / 2); parts.push(g, studGeo(w / 2, h - 0.04, d / 2));
@@ -350,11 +413,11 @@ function procedural(p) {
           parts.push(g);
         }
       }
-      if (p.bracket) {              // an upright plate on the +x edge, studs facing out
-        const up = p.bracket, wall = boxGeo(PLATE, up, d); wall.translate(w - PLATE, h, 0); parts.push(wall);
+      if (p.bracket) {              // an upright plate on the +x edge, studs facing out (hanging down when inverted)
+        const up = p.bracket, y0 = p.inverted ? -up : h, wall = boxGeo(PLATE, up, d); wall.translate(w - PLATE, y0, 0); parts.push(wall);
         for (let r = 0; r < up; r++) for (let c = 0; c < d; c++) {
           const g = new THREE.CylinderGeometry(STUD_R, STUD_R, STUD_H, 20);
-          g.rotateZ(-Math.PI / 2); g.translate(w + STUD_H / 2 - 0.01, h + r + 0.5, c + 0.5); parts.push(g);
+          g.rotateZ(-Math.PI / 2); g.translate(w + STUD_H / 2 - 0.01, y0 + r + 0.5, c + 0.5); parts.push(g);
         }
       }
       if (p.rail) { const r = boxGeo(0.3, PLATE * 0.6, d); r.translate(w - 0.3, h, 0); parts.push(r); }
@@ -410,8 +473,10 @@ export function materialFor(colorId, opts = {}) {
 // The stud cells a part really covers, as world offsets from its min corner after
 // rotation r (an L-shaped corner leaves its notch free; wedges skip cells they barely touch).
 export function cellsCovered(p, r = 0) {
-  const shape = p.kind === 'corner' ? null : outline(p), a = p.kind === 'corner' ? (p.w >= 4 ? 2 : 1) : 0, out = [];
+  const shape = p.kind === 'corner' || p.kind === 'custom' ? null : outline(p), a = p.kind === 'corner' ? (p.w >= 4 ? 2 : 1) : 0, out = [];
+  const ov = (a0, a1, c) => Math.min(c + 1, a1) - Math.max(c, a0);
   for (let i = 0; i < p.w; i++) for (let j = 0; j < p.d; j++) {
+    if (p.kind === 'custom' && !(p.blocks || []).some(b => b.y + b.h > 0 && ov(b.x, b.x + b.w, i) > 0.3 && ov(b.z, b.z + b.d, j) > 0.3)) continue;
     if (p.kind === 'corner' && !(i < a || j < a)) continue;
     if (shape && p.w > 1 && !inPoly(shape, i + 0.5, j + 0.5)) continue;
     const m = p.mirror ? p.w - 1 - i : i;
@@ -485,7 +550,9 @@ function snapshot(key, build) {
 // about 30 degrees), from one of four sides. Returns the picture and its coverage mask.
 let shapeR, shapeScene, shapeCam;
 export function procedurals(def) { return procedural(def); }
-export function renderShape({ geo, colorId = 71, az = Math.PI / 4, el = Math.PI / 6, size = 128, picture = true }) {
+export function fuseGeo(list) { return list.length ? fuse(list) : null; }
+const hiMat = new THREE.MeshBasicMaterial({ color: 0xffd23c, transparent: true, opacity: 0.55, depthTest: false, side: THREE.DoubleSide });
+export function renderShape({ geo, colorId = 71, az = Math.PI / 4, el = Math.PI / 6, size = 128, picture = true, highlight = null }) {
   if (!shapeR) {
     shapeR = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
     shapeScene = new THREE.Scene();
@@ -502,8 +569,9 @@ export function renderShape({ geo, colorId = 71, az = Math.PI / 4, el = Math.PI 
   Object.assign(shapeCam, { left: -r * 1.05, right: r * 1.05, top: r * 1.05, bottom: -r * 1.05 });
   shapeCam.updateProjectionMatrix();
   shapeScene.add(mesh);
+  const hi = highlight && new THREE.Mesh(highlight, hiMat); if (hi) { hi.renderOrder = 3; shapeScene.add(hi); }
   shapeR.render(shapeScene, shapeCam);
-  shapeScene.remove(mesh);
+  shapeScene.remove(mesh); if (hi) shapeScene.remove(hi);
   const gl = shapeR.getContext(), px = new Uint8Array(size * size * 4);
   gl.readPixels(0, 0, size, size, gl.RGBA, gl.UNSIGNED_BYTE, px);
   const mask = new Uint8Array(size * size);

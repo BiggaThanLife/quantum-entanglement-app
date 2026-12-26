@@ -230,3 +230,16 @@ dialog::backdrop { background: rgba(0,0,0,.55); }
 .shapeSheet .sfoot button { flex: 1; border: 0; border-radius: 14px; min-height: 48px; font-weight: 700; background: #2e3846; color: #fff; }
 .shapeSheet .sfoot button.primary { background: var(--accent); color: #222; }
 .shapeSheet .sfoot button:disabled { opacity: .4; }
+.shapeSheet [hidden] { display: none !important; }
+.shapeSheet .stabs { display: flex; gap: 6px; margin-bottom: 10px; background: #11161d; border-radius: 14px; padding: 4px; }
+.shapeSheet .stabs button { flex: 1; border: 0; border-radius: 11px; min-height: 40px; background: transparent; color: var(--mute); font-weight: 700; }
+.shapeSheet .stabs button.on { background: #2e3846; color: #fff; }
+.shapeSheet .blist button { background: #2e3846; }
+.shapeSheet .blist .badd { background: transparent; border: 2px dashed #4a5668; }
+.shapeSheet .bed { border-left: 3px solid var(--accent); padding-left: 10px; margin: 4px 0 8px; }
+.shapeSheet .bsteps { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; }
+.shapeSheet .bsteps span { justify-content: space-between; }
+.shapeSheet .bsteps b { min-width: 44px; }
+.shapeSheet .bsteps button { touch-action: none; user-select: none; -webkit-user-select: none; }
+.shapeSheet .scompare { position: sticky; top: -10px; z-index: 2; background: #19212b; margin: 6px -12px; padding: 8px 12px; box-shadow: 0 6px 10px -6px rgba(0,0,0,.5); }
+.shapeSheet .scompare figure img, .shapeSheet .scompare .nopic { max-height: 24vh; margin: 0 auto; }

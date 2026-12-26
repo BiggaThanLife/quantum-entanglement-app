@@ -7,7 +7,7 @@
 // Fix: the player compares the two pictures, picks one of the suggested shapes (ranked by
 // how well they match the manual) or changes the shape, size, studs or mirror by hand, and
 // saves. The fix is kept on the device and used everywhere the piece appears.
-import { partDef, baseDef, shapeFix, setShapeFix, geometryFor, renderShape, procedurals, colorInfo } from './bricks.js';
+import { partDef, baseDef, shapeFix, setShapeFix, geometryFor, renderShape, procedurals, blockGeo, fuseGeo, colorInfo } from './bricks.js';
 
 const N = 32;                 // outlines are compared on an N x N grid
 export const GOOD = 0.7, POOR = 0.6;   // match scores: at or above GOOD looks right, below POOR is flagged
@@ -109,7 +109,7 @@ export async function compare(geo, manualUrl, views = VIEWS.keys()) {
 }
 
 // ---------- suggestions ----------
-const KEYS = ['kind', 'base', 'w', 'd', 'h', 'mirror', 'noStuds', 'topStuds', 'centerStuds', 'wedge', 'openStuds', 'supports'];
+const KEYS = ['kind', 'base', 'blocks', 'vbar', 'w', 'd', 'h', 'mirror', 'noStuds', 'topStuds', 'centerStuds', 'wedge', 'openStuds', 'supports'];
 // the fields that differ from the shape read from the part's name
 function diff(def, base) {
   const out = {};
@@ -118,6 +118,7 @@ function diff(def, base) {
 }
 const clampN = (x, a, b) => Math.max(a, Math.min(b, x));
 function variants(c) {
+  if (c.kind === 'custom') return [{ label: 'Mirror image', def: { ...c, mirror: !c.mirror } }];
   const v = [];
   const add = (label, ch) => v.push({ label, def: { ...c, ...ch } });
   add('Mirror image', { mirror: !c.mirror });
@@ -164,6 +165,36 @@ export async function suggest(id, manualUrl, current, max = 4) {
   return scored.filter(x => x.score >= now.score + 0.04).sort((a, b) => b.score - a.score).slice(0, max);
 }
 
+// ---------- building a piece from blocks ----------
+const r1 = x => Math.round(x * 10) / 10;
+// shift the blocks so the piece starts at 0,0 and size the piece around them
+function normalise3(def) {
+  const bl = def.blocks.map(b => ({ ...b }));
+  const mx = Math.min(...bl.map(b => b.x)), mz = Math.min(...bl.map(b => b.z));
+  bl.forEach(b => { b.x = r1(b.x - mx); b.z = r1(b.z - mz); });
+  const w = Math.min(16, Math.max(1, Math.ceil(Math.max(...bl.map(b => b.x + b.w)) - 1e-6)));
+  const d = Math.min(16, Math.max(1, Math.ceil(Math.max(...bl.map(b => b.z + b.d)) - 1e-6)));
+  const h = Math.max(1, Math.ceil(Math.max(...bl.map(b => b.y + b.h)) - 1e-6));
+  return { ...def, kind: 'custom', vbar: false, blocks: bl, w, d, h };
+}
+function presets(c) {
+  const W = Math.min(c.w, c.d) || 1, D = Math.max(c.w, c.d) || 1, H = c.h || 3, studs = c.kind === 'tile' || c.noStuds ? 'none' : 'top';
+  const B = (o) => ({ t: 'box', x: 0, z: 0, y: 0, w: W, d: D, h: 1, studs: 'top', side: null, hollow: false, dir: 0, ...o });
+  return [
+    ['Plain block', [B({ h: H, studs })]],
+    ['Window frame', [B({ t: 'frame', h: Math.max(H, 6) })]],
+    ['Bracket', [B({}), B({ x: W - 0.4, w: 0.4, y: 1, h: 3, studs: 'none', side: '+x' })]],
+    ['Bracket, hanging', [B({}), B({ x: W - 0.4, w: 0.4, y: -3, h: 3, studs: 'none', side: '+x' })]],
+    ['Side studs', [B({ h: Math.max(H, 3), side: '+x' })]],
+    ['Panel', [B({ studs: 'none' }), B({ x: W - 0.2, w: 0.2, y: 1, h: Math.max(H, 6) - 1, studs: 'none' })]],
+    ['Slope', [B({ t: 'slope', h: Math.max(H, 3), studs: 'none' })]],
+    ['Round', [B({ t: 'round', d: W, h: H, studs })]],
+  ];
+}
+const BTYPES = [['box', 'Box'], ['frame', 'Frame (hole)'], ['round', 'Round'], ['slope', 'Slope'], ['cut', 'Cut corner']];
+const BNAME = Object.fromEntries(BTYPES);
+const FACES = [[null, 'None'], ['+x', 'Face 1'], ['-x', 'Face 2'], ['+z', 'Face 3'], ['-z', 'Face 4']];
+
 // ---------- the fixer sheet ----------
 const esc = t => String(t).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
 const pct = s => Math.round(s * 100) + '%';
@@ -182,6 +213,7 @@ const studsOf = d => d.noStuds || (d.kind === 'tile' && !d.topStuds) ? 'none' : 
 export function openShapeFix({ id, colorId, manualUrl, onSaved, onAccept, onClose }) {
   const base = baseDef(id);
   let def = { ...partDef(id) }, vi = 1, seq = 0, dirty = false;
+  let mode = def.kind === 'custom' ? 'blocks' : 'quick', sel = 0, step = 1, quickDef = def.kind === 'custom' ? { ...base } : def;
   const sheet = document.createElement('div');
   sheet.className = 'findSheet shapeSheet';
   sheet.innerHTML = `<div class="sbody">
@@ -193,7 +225,23 @@ export function openShapeFix({ id, colorId, manualUrl, onSaved, onAccept, onClos
     <div class="sscore"></div>
     ${manualUrl ? '<div class="slbl">Closer matches — tap one to try it</div><div class="ssug"><div class="swait">Looking for closer shapes…</div></div>' : ''}
     <div class="slbl">Or change it yourself</div>
-    <div class="sedit">
+    <div class="stabs"><button data-mode="quick">Quick changes</button><button data-mode="blocks">Build from blocks</button></div>
+    <div class="mode-blocks">
+      <div class="chips" data-f="preset"><em>Start from</em>${presets(def).map(([t], i) => `<button data-p="${i}">${t}</button>`).join('')}</div>
+      <div class="chips blist"></div>
+      <div class="bed">
+        <div class="chips" data-f="bt">${BTYPES.map(([v, t]) => `<button data-v="${v}">${t}</button>`).join('')}<button class="bdir">⟳ Turn it</button></div>
+        <div class="steps bsteps">
+          ${[['x', 'Across'], ['z', 'Along'], ['y', 'Up'], ['w', 'Width'], ['d', 'Length'], ['h', 'Height']].map(([k, t]) =>
+            `<span>${t} <button data-bs="${k}" data-d="-1">−</button><b data-bv="${k}"></b><button data-bs="${k}" data-d="1">+</button></span>`).join('')}
+        </div>
+        <div class="chips" data-f="step"><em>Step</em><button data-st="1">1 stud</button><button data-st="0.5">½</button><button data-st="0.1">Fine</button></div>
+        <div class="chips" data-f="bstuds"><em>Top studs</em><button data-v="none">None</button><button data-v="top">All</button><button data-v="one">One</button></div>
+        <div class="chips" data-f="bside"><em>Side studs</em>${FACES.map(([v, t]) => `<button data-v="${v ?? ''}">${t}</button>`).join('')}</div>
+        <div class="chips"><button data-bt="hollow">Hollow studs</button><button class="bdup">⧉ Copy block</button><button class="bdel">🗑 Remove block</button></div>
+      </div>
+    </div>
+    <div class="sedit mode-quick">
       <div class="chips" data-f="kind">${KINDS.map(([v, t]) => `<button data-v="${v}">${t}</button>`).join('')}</div>
       <div class="steps">
         <span>Width <button data-s="w" data-d="-1">−</button><b data-v="w"></b><button data-s="w" data-d="1">+</button></span>
@@ -201,8 +249,9 @@ export function openShapeFix({ id, colorId, manualUrl, onSaved, onAccept, onClos
         <span>Height <button data-s="h" data-d="-1">−</button><b data-v="h"></b><button data-s="h" data-d="1">+</button></span>
       </div>
       <div class="chips" data-f="studs"><em>Studs</em>${STUDS.map(([v, t]) => `<button data-v="${v}">${t}</button>`).join('')}<button data-t="openStuds">Hollow</button></div>
-      <div class="chips"><button data-t="mirror">⇋ Mirror image</button>${base.kind === 'panel' || def.kind === 'panel' ? '<button data-t="supports">Side walls</button>' : ''}</div>
+      <div class="chips"><button data-t="supports" class="panelonly">Side walls</button></div>
     </div>
+    <div class="chips"><button data-t="mirror">⇋ Mirror image</button></div>
     <div class="sfoot"><button class="reset">Back to original</button>${onAccept ? '<button class="ok">Looks fine</button>' : ''}<button class="save primary">Save shape</button></div>
   </div>`;
   document.body.appendChild(sheet);
@@ -214,26 +263,97 @@ export function openShapeFix({ id, colorId, manualUrl, onSaved, onAccept, onClos
 
   async function draw() {
     const my = ++seq;
+    sheet.querySelectorAll('[data-mode]').forEach(b => b.classList.toggle('on', b.dataset.mode === mode));
+    $('.mode-quick').hidden = mode !== 'quick'; $('.mode-blocks').hidden = mode !== 'blocks';
+    $('.panelonly').hidden = def.kind !== 'panel';
+    let hi = null;
+    if (mode === 'blocks') {
+      sel = Math.min(sel, def.blocks.length - 1);
+      $('.blist').innerHTML = def.blocks.map((b, i) => `<button data-sel="${i}" class="${i === sel ? 'on' : ''}">${i + 1} · ${BNAME[b.t] || 'Box'}</button>`).join('') + '<button class="badd">＋ Add block</button>';
+      const b = def.blocks[sel];
+      $('.bed').hidden = !b;
+      if (b) {
+        sheet.querySelectorAll('[data-f=bt] button[data-v]').forEach(x => x.classList.toggle('on', x.dataset.v === (b.t || 'box')));
+        $('.bdir').hidden = !(b.t === 'slope' || b.t === 'cut');
+        for (const k of ['x', 'z', 'w', 'd']) $(`[data-bv=${k}]`).textContent = r1(b[k]);
+        $('[data-bv=y]').textContent = `${b.y} pl`; $('[data-bv=h]').textContent = `${b.h} pl`;
+        sheet.querySelectorAll('[data-f=step] button').forEach(x => x.classList.toggle('on', +x.dataset.st === step));
+        sheet.querySelectorAll('[data-f=bstuds] button').forEach(x => x.classList.toggle('on', x.dataset.v === (b.studs || 'none')));
+        sheet.querySelectorAll('[data-f=bside] button').forEach(x => x.classList.toggle('on', x.dataset.v === (b.side || '')));
+        $('[data-bt=hollow]').classList.toggle('on', !!b.hollow);
+        hi = fuseGeo(blockGeo(b));
+        if (hi && def.mirror) { hi.scale(-1, 1, 1); hi.translate(def.w, 0, 0); }
+      }
+    }
     sheet.querySelectorAll('[data-f=kind] button').forEach(b => b.classList.toggle('on', b.dataset.v === kindOf(def)));
     sheet.querySelectorAll('[data-f=studs] button[data-v]').forEach(b => b.classList.toggle('on', b.dataset.v === studsOf(def)));
     sheet.querySelectorAll('[data-t]').forEach(b => b.classList.toggle('on', !!def[b.dataset.t]));
+    if (mode === 'quick') {
     $('[data-v=w]').textContent = def.w; $('[data-v=d]').textContent = def.d;
     $('[data-v=h]').textContent = def.h % 3 === 0 && def.h >= 3 ? `${def.h / 3} brick${def.h > 3 ? 's' : ''}` : `${def.h} plate${def.h > 1 ? 's' : ''}`;
+    }
     const fixed = Object.keys(diff(def, base)).length > 0;
     const geo = fixed || shapeFix(id) ? procedurals(def) : geometryFor(id);
-    $('.gimg').src = renderShape({ geo, colorId, ...view(vi), size: 192 }).url;
+    $('.gimg').src = renderShape({ geo, colorId, ...view(vi), size: 192, highlight: hi }).url;
     if (manualUrl) {
       const r = await compare(geo, manualUrl);
       if (my !== seq) return;
-      if (!dirty) vi = r.view, $('.gimg').src = renderShape({ geo, colorId, ...view(vi), size: 192 }).url;   // first look: the matching side
+      if (!dirty) vi = r.view, $('.gimg').src = renderShape({ geo, colorId, ...view(vi), size: 192, highlight: hi }).url;   // first look: the matching side
       $('.sscore').innerHTML = verdict(r.score) + (r.mirrored > r.score + 0.08 ? ' <small>Its mirror image looks closer: try ⇋.</small>' : '');
     } else $('.sscore').innerHTML = '<small>Compare it with the manual by eye, then change it below.</small>';
     if (geo !== geometryFor(id)) geo.dispose?.();
+    hi?.dispose();
   }
   function set(ch) { def = { ...def, ...ch }; dirty = true; draw(); }
+  // change the selected block (and re-fit the piece around the blocks)
+  function setBlock(ch) {
+    const bl = def.blocks.map((b, i) => i === sel ? { ...b, ...ch } : b);
+    def = normalise3({ ...def, blocks: bl }); dirty = true; draw();
+  }
+  function bumpBlock(k, dir) {
+    const b = def.blocks[sel]; if (!b) return;
+    if (k === 'y') return setBlock({ y: Math.max(-12, Math.min(30, b.y + dir)) });
+    if (k === 'h') return setBlock({ h: Math.max(1, Math.min(30, b.h + dir)) });
+    const v = r1(b[k] + dir * step);
+    setBlock({ [k]: k === 'w' || k === 'd' ? Math.max(0.1, Math.min(16, v)) : Math.max(-16, Math.min(16, v)) });
+  }
+  // hold a − or + block button to keep stepping
+  let hold = null;
+  sheet.addEventListener('pointerdown', e => {
+    const b = e.target.closest('[data-bs]'); if (!b) return;
+    e.preventDefault();
+    const go = () => bumpBlock(b.dataset.bs, +b.dataset.d);
+    go(); clearTimeout(hold?.t); clearInterval(hold?.i);
+    hold = { t: setTimeout(() => { hold.i = setInterval(go, 90); }, 380) };
+  });
+  const stopHold = () => { if (hold) { clearTimeout(hold.t); clearInterval(hold.i); hold = null; } };
+  ['pointerup', 'pointercancel', 'pointerleave'].forEach(ev => sheet.addEventListener(ev, stopHold));
   sheet.addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return;
     const f = b.closest('[data-f]')?.dataset.f;
+    if (b.dataset.bs) return;      // handled on press
+    if (b.dataset.mode) {
+      if (b.dataset.mode === mode) return;
+      mode = b.dataset.mode;
+      if (mode === 'blocks') { quickDef = def; def = normalise3({ ...def, blocks: def.kind === 'custom' && def.blocks?.length ? def.blocks : presets(def)[0][1] }); sel = 0; }
+      else def = { ...quickDef, mirror: def.mirror };
+      dirty = true; draw(); return;
+    }
+    if (f === 'preset') { def = normalise3({ ...def, blocks: presets(quickDef)[+b.dataset.p][1] }); sel = 0; dirty = true; draw(); return; }
+    if (b.dataset.sel) { sel = +b.dataset.sel; draw(); return; }
+    if (b.classList.contains('badd')) {
+      const last = def.blocks[def.blocks.length - 1];
+      def = normalise3({ ...def, blocks: [...def.blocks, { t: 'box', x: 0, z: 0, y: last ? last.y + last.h : 0, w: 1, d: 1, h: 1, studs: 'top', side: null, hollow: false, dir: 0 }] });
+      sel = def.blocks.length - 1; dirty = true; draw(); return;
+    }
+    if (b.classList.contains('bdup')) { const c = def.blocks[sel]; def = normalise3({ ...def, blocks: [...def.blocks, { ...c, y: c.y + c.h }] }); sel = def.blocks.length - 1; dirty = true; draw(); return; }
+    if (b.classList.contains('bdel')) { if (def.blocks.length > 1) { def = normalise3({ ...def, blocks: def.blocks.filter((_, i) => i !== sel) }); sel = Math.max(0, sel - 1); dirty = true; draw(); } return; }
+    if (b.classList.contains('bdir')) { setBlock({ dir: ((def.blocks[sel].dir || 0) + 1) % 4 }); return; }
+    if (f === 'bt' && b.dataset.v) { setBlock({ t: b.dataset.v }); return; }
+    if (f === 'step') { step = +b.dataset.st; draw(); return; }
+    if (f === 'bstuds') { setBlock({ studs: b.dataset.v }); return; }
+    if (f === 'bside') { setBlock({ side: b.dataset.v || null }); return; }
+    if (b.dataset.bt) { setBlock({ [b.dataset.bt]: !def.blocks[sel][b.dataset.bt] }); return; }
     if (f === 'kind' && b.dataset.v) {
       const v = b.dataset.v;
       if (v.startsWith('wedge')) set({ kind: def.kind === 'tile' ? 'tile' : 'plate', wedge: v.slice(6), h: 1 });
@@ -249,7 +369,7 @@ export function openShapeFix({ id, colorId, manualUrl, onSaved, onAccept, onClos
       const k = b.dataset.s, step = k === 'h' && def.h >= 3 && !(def.h === 3 && +b.dataset.d < 0) ? 3 : 1;
       set({ [k]: clampN(def[k] + step * +b.dataset.d, 1, k === 'h' ? 18 : 16) });
     } else if (b.classList.contains('spin')) { vi = turnView(vi); dirty = true; draw(); }
-    else if (b.classList.contains('sugg')) { def = { ...sugs[+b.dataset.i].def }; vi = sugs[+b.dataset.i].view; dirty = true; draw(); }
+    else if (b.classList.contains('sugg')) { def = { ...sugs[+b.dataset.i].def }; vi = sugs[+b.dataset.i].view; mode = def.kind === 'custom' ? 'blocks' : 'quick'; if (mode === 'quick') quickDef = def; dirty = true; draw(); }
     else if (b.classList.contains('ok')) { onAccept(id); close(); }
     else if (b.classList.contains('reset')) { setShapeFix(id, null); onSaved?.(id); close(); }
     else if (b.classList.contains('save')) {
