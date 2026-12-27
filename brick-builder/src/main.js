@@ -1,7 +1,7 @@
 import { initStage, newScene } from './stage.js';
 import { loadCatalog, loadBlenderModels, thumbnail, modelThumbnail, partDef } from './bricks.js';
 import { allSets, inventoryOf, pieceCount, getProgress, saveProgress, resetProgress, saveImportedSet, deleteImportedSet, loadImportedSets } from './sets.js';
-import { startSort } from './sort.js';
+import { startSort, PILE_SIZES, pileSize, setPileSize } from './sort.js';
 import { startBuild } from './build.js';
 import * as imp from './importer.js';
 import { initManual, toggleManual, closeManual, saveManual, deleteManual } from './manual.js';
@@ -91,11 +91,13 @@ $('#menu').onclick = () => {
   if (!current) return;
   const set = current, prog = getProgress(set.id) || {};
   dialog(`<h3>${esc(set.name)}</h3>
-    ${prog.phase === 'sort' ? '<button value="skip">Skip sorting</button>' : ''}
+    ${prog.phase === 'sort' ? `<div class="pileSize"><small>Pieces on the table at once</small><div>${PILE_SIZES.map(([n, t]) => `<button value="pile${n}" class="${n === pileSize() ? 'on' : ''}">${t}<em>${n}</em></button>`).join('')}</div></div>
+      <button value="skip">Skip sorting</button>` : ''}
     ${set.steps && prog.phase !== 'sort' ? `<button value="mode">${prog.freeBuild ? 'Back to step-by-step' : 'Free build with these pieces'}</button>` : ''}
     <button value="reset">Start over (sort again)</button>
     ${set.imported ? '<button value="delete">Delete this set</button>' : ''}
     <div class="acts"><button value="">Close</button></div>`, (v) => {
+    if (v?.startsWith('pile')) { setPileSize(+v.slice(4)); openSet(set); toast(`Up to ${v.slice(4)} pieces at a time`); }
     if (v === 'skip') { prog.phase = 'build'; prog.sorted = []; saveProgress(set.id, prog); openSet(set); }
     if (v === 'mode') { prog.freeBuild = !prog.freeBuild; saveProgress(set.id, prog); openSet(set); }
     if (v === 'reset') ask('Reset all progress for this set?').then(ok => { if (ok) { resetProgress(set.id); openSet(set); } });

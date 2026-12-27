@@ -16,7 +16,7 @@ python3 -m http.server 8000
 
 Over HTTPS (for example GitHub Pages) it can be added to the home screen and works offline.
 
-- **Sort**: full screen. Pick a piece up (it floats over the heap) and drop or toss it into the tray of its colour, or tap the piece and then the tray. The wrong tray throws it back. Hold a piece to see its colour. Large sets come in batches of up to 40 pieces in up to 6 colours.
+- **Sort**: full screen. Pick a piece up (it floats over the heap) and drop or toss it into the tray of its colour, or tap the piece and then the tray. The wrong tray throws it back. Hold a piece to see its colour. Large sets come in batches in up to 6 colours; choose how many pieces at once (Small 40, Big 100 or Huge 200) in the ⋯ menu while sorting. Big piles pour in waves of 40.
 - **Build**: pick the piece from the tray and tap its see-through ghost. Drag to orbit, pinch to zoom. **Hint** picks the next piece for you.
 - **Free build**: for imported sets, and for any set once it's finished. Tap the baseplate, use **Rotate**, then **Place**.
 - **Find a piece**: tap 🔍 Find in the tray and type the number printed under the piece in the manual's parts list (like 4211613), a part number, or words such as "brown corner". Or tap that number (or its picture) in the manual viewer.

@@ -10,7 +10,9 @@ import { stage, newScene, pick, rayToPlane, sound, clack } from './stage.js';
 import { makePiece, footprint, colorInfo, PLATE, partDef } from './bricks.js';
 import { inventoryOf } from './sets.js';
 
-const BATCH = 40;
+export const PILE_SIZES = [[40, 'Small'], [100, 'Big'], [200, 'Huge']];   // 400 packed the table and never settled
+export const pileSize = () => { const n = +localStorage.getItem('bb.pile.v1'); return PILE_SIZES.some(([v]) => v === n) ? n : 40; };
+export const setPileSize = n => localStorage.setItem('bb.pile.v1', String(n));
 const HOLD_MS = 380;      // press this long without moving to see the colour
 const LIFT = 4.2;         // carry height: well above the heap
 const MAX_TRAYS = 6;      // colours per batch (2 rows of 3 fit a phone)
@@ -21,7 +23,7 @@ export function startSort({ set, prog, ui, onDone }) {
   const scene = newScene(0x33302c);
   const instances = [];
   for (const it of inventoryOf(set)) for (let i = 0; i < it.qty; i++) instances.push({ uid: instances.length, p: it.p, c: Number(it.c) });
-  const sorted = new Set(prog.sorted || []);
+  const sorted = new Set(prog.sorted || []), BATCH = pileSize();
   // Parts lists come grouped by colour: shuffle (seeded by the set, so batches survive a reload)
   // so every batch is a real mix to sort.
   let seed = [...set.id].reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 16777619), 2166136261) >>> 0;
@@ -84,7 +86,7 @@ export function startSort({ set, prog, ui, onDone }) {
     tableParts.forEach(t => { world.removeBody(t.body); scene.remove(t.mesh); });
     tableParts = [];
     trays.forEach(t => t.label.remove()); trays = [];
-    const side = THREE.MathUtils.clamp(Math.sqrt(n * 6) + 4, 9, 20);
+    const side = THREE.MathUtils.clamp(Math.sqrt(n * 6) + 4, 9, 30);
     W = side + 2; D = side * 1.15 + 2;
     // trays: one row up to 4, else two rows
     const k = colorsHere.length, cols = k <= 3 ? k : Math.ceil(k / 2), gap = 0.5, TD = 4.6;
@@ -175,9 +177,9 @@ export function startSort({ set, prog, ui, onDone }) {
     holder.add(piece);
     const mass = Math.max(0.15, fw * fd * h * 0.6);
     const body = new CANNON.Body({
-      mass, material: brickMat, linearDamping: 0.08, angularDamping: 0.12,
+      mass, material: brickMat, linearDamping: 0.08, angularDamping: 0.2,
       shape: new CANNON.Box(new CANNON.Vec3(fw / 2 * 0.97, h / 2, fd / 2 * 0.97)),
-      sleepSpeedLimit: 0.25, sleepTimeLimit: 0.6,
+      sleepSpeedLimit: 0.7, sleepTimeLimit: 0.5,
     });
     body.addEventListener('collide', (e) => {
       const v = Math.abs(e.contact.getImpactVelocityAlongNormal());
@@ -198,20 +200,29 @@ export function startSort({ set, prog, ui, onDone }) {
       if (sorted.has(i.uid)) continue;
       if (!here.has(i.c)) { if (here.size >= MAX_TRAYS) continue; here.add(i.c); }
       todo.push(i); if (todo.length >= BATCH) break;
+
     }
     buildTable(todo.length, colors.filter(c => here.has(c)));
     refreshBins();
-    todo.forEach((inst, i) => {
+    // big piles pour in waves of 40, each a falling column over a spot near the middle
+    pourTimers.forEach(clearTimeout); pourTimers = []; pendingPour = Math.max(0, Math.ceil(todo.length / 40) - 1);
+    const wave = (list, k) => list.forEach((inst, i) => {
       const h = makeBrick(inst), b = h.userData.body;
+      const cx = k ? (Math.random() - 0.5) * W * 0.35 : 0, cz = k ? (Math.random() - 0.5) * D * 0.3 : 0;
       const a = Math.random() * Math.PI * 2, r = Math.random() * W * 0.18;
-      b.position.set(Math.cos(a) * r, 2 + i * 0.55, Math.sin(a) * r * 1.3);
+      b.position.set(cx + Math.cos(a) * r, 2 + i * 0.55, cz + Math.sin(a) * r * 1.3);
       b.quaternion.setFromEuler(Math.random() * 6.3, Math.random() * 6.3, Math.random() * 6.3);
       b.velocity.set((Math.random() - 0.5) * 6, -4, (Math.random() - 0.5) * 6);
       b.angularVelocity.set((Math.random() - 0.5) * 8, (Math.random() - 0.5) * 8, (Math.random() - 0.5) * 8);
       world.addBody(b); scene.add(h); pile.push(h);
     });
+    for (let k = 0; k * 40 < todo.length; k++) {
+      const go = () => { wave(todo.slice(k * 40, k * 40 + 40), k); if (k) { pendingPour--; sound('pour'); } };
+      if (k) pourTimers.push(setTimeout(go, k * 700)); else go();
+    }
     sound('pour');
   }
+  let pourTimers = [], pendingPour = 0;
 
   function shake() {
     for (const h of pile) {
@@ -227,12 +238,12 @@ export function startSort({ set, prog, ui, onDone }) {
   shakeBtn.addEventListener('click', shake);
 
   // ---- frame loop: step physics, carry the dragged piece, sync meshes ----
-  let last = performance.now();
+  let last = performance.now(), stepMs = 0;
   const tmpQ = new THREE.Quaternion(), tiltQ = new THREE.Quaternion(), axis = new THREE.Vector3();
   stage.onFrame = (t) => {
     const dt = Math.min(0.05, (t - last) / 1000); last = t;
     if (drag?.moving) carry(dt);
-    world.step(1 / 60, dt, 4);
+    const t0 = performance.now(); world.step(1 / 60, dt, 4); stepMs = stepMs * 0.95 + (performance.now() - t0) * 0.05;
     for (const h of [...pile]) {
       const b = h.userData.body;
       if (b.position.y < -8) { // fell off somehow: drop it back on the heap
@@ -364,7 +375,7 @@ export function startSort({ set, prog, ui, onDone }) {
       flash(t, 'pop'); sound('snap'); navigator.vibrate?.(12);
       refreshBins();
       if (sorted.size === instances.length) { sound('win'); setTimeout(onDone, 600); }
-      else if (!pile.length) { ui.toast('Next batch!'); setTimeout(dealBatch, 1100); }
+      else if (!pile.length && !pendingPour) { ui.toast('Next batch!'); setTimeout(dealBatch, 1100); }
     } else {
       flash(t, 'shake'); sound('bad');
       if (++wrongStreak >= 2) ui.toast(`That one is ${colorInfo(inst.c).name}`);
@@ -428,9 +439,11 @@ export function startSort({ set, prog, ui, onDone }) {
   addEventListener('resize', fitCamera);
 
   dealBatch();
-  stage.sortTrays = () => trays;   // test hook
+  stage.sortTrays = () => trays;   // test hooks
+  stage.sortStats = () => ({ stepMs, pile: pile.length, awake: pile.filter(h => h.userData.body.sleepState !== CANNON.Body.SLEEPING).length });
   ui.callout(null);
   return () => {
+    pourTimers.forEach(clearTimeout);
     canvas.removeEventListener('pointerdown', onDown);
     canvas.removeEventListener('pointermove', onMove);
     canvas.removeEventListener('pointerup', onUp);
