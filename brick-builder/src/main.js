@@ -1,5 +1,5 @@
 import { initStage, newScene } from './stage.js';
-import { loadCatalog, loadBlenderModels, thumbnail, modelThumbnail, partDef } from './bricks.js';
+import { loadCatalog, loadBlenderModels, loadLdrawIndex, prepareParts, thumbnail, modelThumbnail, partDef } from './bricks.js';
 import { allSets, inventoryOf, pieceCount, getProgress, saveProgress, resetProgress, saveImportedSet, deleteImportedSet, loadImportedSets } from './sets.js';
 import { startSort, PILE_SIZES, pileSize, setPileSize } from './sort.js';
 import { startBuild } from './build.js';
@@ -59,9 +59,16 @@ function renderHome() {
 }
 
 // ---------- play ----------
-function openSet(set) {
-  cleanup?.();
+async function openSet(set) {
+  cleanup?.(); cleanup = null;
   current = set;
+  // exact LDraw shapes for this set's pieces, before any appear
+  const ids = inventoryOf(set).map(i => i.p);
+  let shown = false;
+  const slow = setTimeout(() => { shown = true; toast('Loading the pieces…'); }, 400);
+  await prepareParts(ids, (n, of) => { if (shown && n % 20 === 0) toast(`Loading the pieces… ${n} of ${of}`); });
+  clearTimeout(slow);
+  if (current !== set) return;
   home.hidden = true; top.hidden = bottom.hidden = false;
   $('#title').textContent = set.name;
   const prog = getProgress(set.id) || { phase: 'sort', sorted: [] };
@@ -238,7 +245,7 @@ $('#keyBtn').onclick = keyDialog;
   initManual({ toast });
   window.__bb = { stage: (await import('./stage.js')).stage }; // handle for automated play-testing
   await loadCatalog();
-  const n = await loadBlenderModels();
+  const [n] = await Promise.all([loadBlenderModels(), loadLdrawIndex()]);
   loadImportedSets().forEach(imp.registerSetAssets);
   $('#loading').textContent = n ? `${n} Blender-made brick models loaded.` : 'Using generated bricks.';
   renderHome();

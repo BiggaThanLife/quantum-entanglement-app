@@ -1,5 +1,5 @@
 // The shape fixer: edit a panel, save it for every copy, go back to the original, accept as fine.
-import { openXFiles, proj, sleep } from './lib.mjs';
+import { openXFiles, proj, topOf, freeRecs, sleep } from './lib.mjs';
 export const needsManual = true;
 export default async function (t, { page }) {
   await openXFiles(page, { skipSort: true }); await sleep(25000);
@@ -9,7 +9,7 @@ export default async function (t, { page }) {
   let p = await proj(page, 6, 0.4, 6); await page.mouse.click(p.x, p.y); await sleep(300); await page.click('[data-a=place]'); await sleep(800);
   await page.evaluate(() => document.querySelector('.tray .bin.sel')?.click());
   const h0 = await meshH();
-  p = await proj(page, 6.9, 2.5, 6.6); await page.mouse.click(p.x, p.y); await sleep(1500);
+  p = await topOf(page, (await freeRecs(page))[0]); await page.mouse.click(p.x, p.y); await sleep(1500);
   await page.click('[data-a=shape]');
   await page.waitForFunction(() => /%/.test(document.querySelector('.shapeSheet .sscore')?.textContent || ''), null, { timeout: 120000 });
   await page.click('.shapeSheet [data-s=h][data-d="-1"]'); await sleep(600);

@@ -1,5 +1,5 @@
 // Build from blocks: the hanging-bracket preset, side studs, hold-to-repeat, save. Windows draw as frames.
-import { openXFiles, proj, sleep } from './lib.mjs';
+import { openXFiles, proj, topOf, freeRecs, sleep } from './lib.mjs';
 export const needsManual = true;
 export default async function (t, { page }) {
   await openXFiles(page, { skipSort: true }); await sleep(25000);
@@ -10,7 +10,8 @@ export default async function (t, { page }) {
     await sleep(300);
     let p = await proj(page, x, 0.4, z); await page.mouse.click(p.x, p.y); await sleep(300); await page.click('[data-a=place]'); await sleep(800);
     await page.evaluate(() => document.querySelector('.tray .bin.sel')?.click());
-    p = await proj(page, x + 0.5, tapY, z + 0.9); await page.mouse.click(p.x, p.y); await sleep(1200);
+    const rec = (await freeRecs(page)).find(b => Math.abs(b.x - x) <= 1 && Math.abs(b.z - z) <= 1);
+    p = await topOf(page, rec); await page.mouse.click(p.x, p.y); await sleep(1200);
     await page.click('[data-a=shape]');
   }
   await placeAndOpen('99780', /Bracket 1 . 2 - 1 . 2 Inverted/, 4, 4, 0.4);

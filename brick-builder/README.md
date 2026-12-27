@@ -62,6 +62,18 @@ blender --background --python blender/generate_bricks.py -- --preview
 
 Units: 1 Blender unit = 1 stud. A plate is 0.4 tall, a brick 1.2.
 
+## Exact piece shapes (LDraw)
+
+Most pieces use exact models from the [LDraw parts library](https://library.ldraw.org), the community library of LEGO part models, licensed CC BY 2.0 (credit: the LDraw contributors). `tools/build_ldraw.mjs` turns about 2,200 common parts into small binary meshes in `assets/ldraw/` (one `.bin` per part, plus `index.json` mapping Rebrickable numbers to LDraw files). The game loads only the pieces a set needs when it opens. A piece's footprint (which studs it covers, such as the notch in a corner tile) comes from its model, so what you see is what fits. A fix saved in Check shapes still wins over the LDraw model. Pieces LDraw doesn't have (mostly minifigure assemblies) fall back to the Blender or generated models.
+
+To rebuild after updating the library (download `complete.zip` from library.ldraw.org and unzip it):
+
+```
+node tools/build_ldraw.mjs path/to/ldraw [--sets inventory.json] [--top 2500]
+```
+
+`--sets` adds every part of one or more set inventories (`[{"p": "3001"}, …]`); `--top` is how many of the most common parts to include.
+
 ## Layout
 
 ```
@@ -69,8 +81,9 @@ index.html, style.css, sw.js     app shell, offline cache
 src/main.js      home screen, import dialogs, routing
 src/sort.js      sorting phase
 src/build.js     guided build and free build
-src/bricks.js    catalogue, colours, geometry (Blender .glb or generated)
+src/bricks.js    catalogue, colours, geometry (LDraw, Blender .glb or generated)
 src/sets.js      built-in sets (step lists) and saved progress
 src/importer.js  PDF / CSV / Rebrickable import
+assets/ldraw/    exact part meshes from LDraw (tools/build_ldraw.mjs)
 vendor/          three.js 0.187, pdf.js 4
 ```

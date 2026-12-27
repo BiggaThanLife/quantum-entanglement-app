@@ -2,7 +2,7 @@
 // Geometry comes from the Blender-made .glb files in assets/bricks when one exists
 // for a part, and is generated here otherwise (imported sets can hold any part).
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { mergeGeometries, toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 export const PLATE = 0.4;          // one plate, in studs
@@ -441,12 +441,108 @@ function procedural(p) {
   return g;
 }
 
+// ---------- LDraw models ----------
+// Exact part shapes from the LDraw library, converted by tools/build_ldraw.mjs into
+// assets/ldraw/<name>.bin. Only the parts of the set being played are fetched.
+let ldIndex = null;
+const ldGeo = new Map(), ldRaw = new Map(), ldCells = new Map();   // ldCells: part -> Set of 'i,j' it covers
+export async function loadLdrawIndex() {
+  try { ldIndex = await (await fetch('assets/ldraw/index.json')).json(); } catch { ldIndex = {}; }
+  return Object.keys(ldIndex).length;
+}
+const ldName = id => ldIndex && (ldIndex[id] || ldIndex[id.replace(/(pr|pat)\d+.*$/, '')]) || null;
+export const hasLdraw = id => ldGeo.has(String(id));
+// Fetch and build the LDraw models for these part numbers (8 at a time).
+export async function prepareParts(ids, onProgress) {
+  const need = [...new Set(ids.map(String))].filter(id => !ldGeo.has(id) && ldName(id));
+  let done = 0;
+  const one = async id => {
+    const name = ldName(id);
+    if (!ldRaw.has(name)) ldRaw.set(name, fetch(`assets/ldraw/${name}.bin`).then(r => r.ok ? r.arrayBuffer() : null).catch(() => null));
+    const buf = await ldRaw.get(name);
+    const geo = buf && ldrawGeometry(buf, partDef(id));
+    if (geo) {
+      ldGeo.set(id, geo); if (geo.userData.cells) ldCells.set(id, geo.userData.cells);
+      for (const k of [...thumbCache.keys()]) if (k.startsWith(id + '/') || k.startsWith('model:')) thumbCache.delete(k);
+    }
+    onProgress?.(++done, need.length);
+  };
+  const queue = [...need];
+  await Promise.all(Array.from({ length: 8 }, async () => { while (queue.length) await one(queue.shift()); }));
+  return need.length;
+}
+// LDraw models have their length along x and usually their origin in the middle of the top
+// face. The game wants each standing on y = 0 with its footprint from (0, 0) to (w, d), w along x.
+export const __ldBuild = (buf, def) => ldrawGeometry(buf, def);   // test hook
+function ldrawGeometry(buf, def) {
+  const dv = new DataView(buf);
+  if (buf.byteLength < 16 || dv.getUint32(0, true) !== 0x314c4242) return null;
+  const nv = dv.getUint32(4, true), ni = dv.getUint32(8, true), big = dv.getUint32(12, true) & 1;
+  const q = new Int16Array(buf, 16, nv * 3), off = 16 + ((nv * 6 + 3) & ~3);
+  const index = big ? new Uint32Array(buf, off, ni) : new Uint16Array(buf, off, ni);
+  const pos = new Float32Array(nv * 3);
+  for (let i = 0; i < nv * 3; i++) pos[i] = q[i] / 80;                // quarter LDraw units -> studs
+  // LDraw stands bars and poles upright; the game lays them along their length
+  const len = Math.max(def?.w || 1, def?.d || 1), ext = [1e9, -1e9, 1e9, -1e9, 1e9, -1e9];
+  for (let i = 0; i < nv * 3; i++) { const k = (i % 3) * 2; ext[k] = Math.min(ext[k], pos[i]); ext[k + 1] = Math.max(ext[k + 1], pos[i]); }
+  const tall = ext[3] - ext[2];
+  if (len >= 2 && (def?.h || 3) <= 3 && tall > len - 0.6 && tall > 2 * Math.max(ext[1] - ext[0], ext[5] - ext[4]))
+    for (let i = 0; i < nv; i++) { const y = pos[i * 3 + 1]; pos[i * 3 + 1] = pos[i * 3 + 2]; pos[i * 3 + 2] = -y; }
+  // stand it on its lowest point (not every part has its origin on its top face)
+  let minY = 1e9; for (let i = 1; i < nv * 3; i += 3) minY = Math.min(minY, pos[i]);
+  const bodyTop = minY + (def?.h || 3) * PLATE + 0.01;
+  // which way round: compare the body (below the top face, so not the studs) with the part's width and length
+  let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
+  for (let i = 0; i < nv; i++) if (pos[i * 3 + 1] <= bodyTop) { x0 = Math.min(x0, pos[i * 3]); x1 = Math.max(x1, pos[i * 3]); z0 = Math.min(z0, pos[i * 3 + 2]); z1 = Math.max(z1, pos[i * 3 + 2]); }
+  const ex = x1 - x0, ez = z1 - z0, w = def?.w || Math.max(1, Math.round(ez)), d = def?.d || Math.max(1, Math.round(ex));
+  const turn = w !== d && Math.abs(ex - d) + Math.abs(ez - w) < Math.abs(ex - w) + Math.abs(ez - d);
+  const sx = (w - GAP) / w, sz = (d - GAP) / d;
+  // most parts have their origin in the middle of their footprint, some on a stud: centre the
+  // body, to the nearest half stud (so a side stud's few tenths don't pull it off centre)
+  const cx = Math.round((x0 + x1)) / 2, cz = Math.round((z0 + z1)) / 2;
+  for (let i = 0; i < nv; i++) {
+    let x = pos[i * 3] - cx, z = pos[i * 3 + 2] - cz;
+    if (turn) [x, z] = [z, -x];                                        // a quarter turn about the up axis
+    pos[i * 3] = x * sx + w / 2; pos[i * 3 + 1] -= minY; pos[i * 3 + 2] = z * sz + d / 2;   // small gap so neighbours show a seam
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setIndex(new THREE.BufferAttribute(index, 1));
+  const out = toCreasedNormals(g, Math.PI / 5);                         // smooth round parts, keep edges sharp
+  g.dispose(); out.computeBoundingBox();
+  const cells = coveredCells(pos, index, w, d);
+  out.userData.cells = cells.size ? cells : null;      // thin parts (bars, axles, glass) keep the plain footprint
+  return out;
+}
+
+// Which footprint cells a model really covers, seen from above: a cell counts when most of
+// five points in it lie under some part of the model (the middle counting double) (a corner tile's notch has nothing over it).
+function coveredCells(pos, index, w, d) {
+  const tris = [];
+  for (let k = 0; k < index.length; k += 3) {
+    const a = index[k] * 3, b = index[k + 1] * 3, c = index[k + 2] * 3;
+    const t = [pos[a], pos[a + 2], pos[b], pos[b + 2], pos[c], pos[c + 2]];
+    if (Math.abs((t[2] - t[0]) * (t[5] - t[1]) - (t[4] - t[0]) * (t[3] - t[1])) > 1e-4) tris.push(t);
+  }
+  const under = (x, z) => tris.some(t => {
+    const s = (ax, az, bx, bz) => (x - bx) * (az - bz) - (ax - bx) * (z - bz);
+    const d1 = s(t[0], t[1], t[2], t[3]), d2 = s(t[2], t[3], t[4], t[5]), d3 = s(t[4], t[5], t[0], t[1]);
+    return !((d1 < 0 || d2 < 0 || d3 < 0) && (d1 > 0 || d2 > 0 || d3 > 0));
+  });
+  const cells = new Set();
+  for (let i = 0; i < w; i++) for (let j = 0; j < d; j++)
+    // the middle counts double, so a cell cut on the diagonal (a wedge's point) still counts
+    if ((under(i + .5, j + .5) ? 2 : 0) + [[.2, .2], [.8, .2], [.2, .8], [.8, .8]].filter(([u, v]) => under(i + u, j + v)).length >= 3) cells.add(i + ',' + j);
+  return cells;
+}
+
 export function geometryFor(partId) {
   const id = String(partId);
   if (SHAPES[id]) {
     if (!geoCache.has(id)) geoCache.set(id, procedural(partDef(id)));
     return geoCache.get(id);
   }
+  if (ldGeo.has(id)) return ldGeo.get(id);
   if (glbGeo.has(id)) return glbGeo.get(id);
   // printed variants ("98138pr0428") and old letter suffixes share the plain part's Blender model
   const plain = id.replace(/pr\d+.*$/, '');
@@ -475,10 +571,14 @@ export function materialFor(colorId, opts = {}) {
 export function cellsCovered(p, r = 0) {
   const shape = p.kind === 'corner' || p.kind === 'custom' ? null : outline(p), a = p.kind === 'corner' ? (p.w >= 4 ? 2 : 1) : 0, out = [];
   const ov = (a0, a1, c) => Math.min(c + 1, a1) - Math.max(c, a0);
+  const real = !SHAPES[p.id] && ldCells.get(String(p.id));   // the LDraw model's own footprint
   for (let i = 0; i < p.w; i++) for (let j = 0; j < p.d; j++) {
-    if (p.kind === 'custom' && !(p.blocks || []).some(b => b.y + b.h > 0 && ov(b.x, b.x + b.w, i) > 0.3 && ov(b.z, b.z + b.d, j) > 0.3)) continue;
-    if (p.kind === 'corner' && !(i < a || j < a)) continue;
-    if (shape && p.w > 1 && !inPoly(shape, i + 0.5, j + 0.5)) continue;
+    if (real) { if (!real.has(i + ',' + j)) continue; }
+    else {
+      if (p.kind === 'custom' && !(p.blocks || []).some(b => b.y + b.h > 0 && ov(b.x, b.x + b.w, i) > 0.3 && ov(b.z, b.z + b.d, j) > 0.3)) continue;
+      if (p.kind === 'corner' && !(i < a || j < a)) continue;
+      if (shape && p.w > 1 && !inPoly(shape, i + 0.5, j + 0.5)) continue;
+    }
     const m = p.mirror ? p.w - 1 - i : i;
     const [x, z] = [[m, j], [p.d - 1 - j, m], [p.w - 1 - m, p.d - 1 - j], [j, p.w - 1 - m]][((r % 4) + 4) % 4];
     out.push([x, z]);
