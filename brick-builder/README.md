@@ -39,6 +39,18 @@ Imported sets have pieces but no build steps yet, so they open in free build. To
 
 Parts whose names describe their shape (`Brick 1 x 2 x 2`, `Plate 6 x 8`, `Tile 1 x 2`, `Slope 45 2 x 2`) are generated at the right size. Anything else (wheels, minifigures, Technic) is a plain stand-in block for now.
 
+## Tests
+
+Browser tests play the game on a phone-sized screen (390 × 844, touch) and check the results:
+
+```
+npm i -g playwright        # once, if it isn't installed
+node tests/run.mjs         # everything
+node tests/run.mjs zoom    # just the tests whose names start with "zoom"
+```
+
+The runner serves the app itself. Most tests use the X-Files (21369) manual: put it at `tests/fixtures/21369.pdf` (it isn't committed) or point `MANUAL_PDF` at it; without it those tests are skipped. Screenshots of each test's last screen go to `tests/shots/`.
+
 ## Blender assets
 
 `blender/generate_bricks.py` builds every part in `assets/parts.json` (bevelled bodies, studs, 45° slopes) and exports one `.glb` per part into `assets/bricks/`. The game loads those models and colours them at runtime. To add a part, add it to `parts.json` and rerun:
