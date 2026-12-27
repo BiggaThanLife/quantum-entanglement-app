@@ -12,6 +12,29 @@ import { partPictures } from './manual.js';
 const partOf = id => partDef(id);
 const key = (p, c) => p + '/' + c;
 
+export const PLATE_SIZES = [16, 24, 32, 40, 48, 64];
+function defaultPlate(set, inv, started) {
+  const count = [...inv.values()].reduce((s, i) => s + i.qty, 0);
+  const byCount = Math.ceil(Math.sqrt(count) * 2.2 / 2) * 2;
+  if (started) return Math.ceil(Math.max(16, Math.min(32, byCount)) / 8) * 8;   // the size before this was a choice
+  const longest = Math.max(0, ...[...inv.values()].map(i => { const p = partDef(i.p); return Math.max(p.w, p.d); }));
+  return Math.ceil(Math.max(16, Math.min(32, byCount), Math.min(48, longest * 2 + 4)) / 8) * 8;
+}
+// Resize a free build's baseplate: workbench pieces move with the plate's edge. Returns the
+// smallest size the pieces on the plate allow, if newN is too small, else null.
+export function resizePlate(prog, newN) {
+  const oldN = prog.plateN || 32, free = prog.free || [];
+  let need = 16;
+  for (const b of free) {
+    const { fw, fd } = footprint(partDef(b.p), b.r), bench = b.x >= oldN;
+    need = Math.max(need, b.z + fd, bench ? 0 : b.x + fw);
+  }
+  if (newN < need) return Math.ceil(need / 8) * 8;
+  for (const b of free) if (b.x >= oldN) b.x += newN - oldN;
+  prog.plateN = newN;
+  return null;
+}
+
 export function startBuild({ set, prog, ui, onExit }) {
   const scene = newScene(0x2b3a4a);
   const guided = !!set.steps?.length && !prog.freeBuild;
@@ -60,8 +83,11 @@ export function startBuild({ set, prog, ui, onExit }) {
     }
     extent = box;
   } else {
-    const n0 = Math.max(16, Math.min(32, Math.ceil(Math.sqrt([...inv.values()].reduce((s, i) => s + i.qty, 0)) * 2.2 / 2) * 2));
-    plateN = Math.ceil(n0 / 8) * 8;                   // whole 8 x 8 plates, so the grid matches what you see
+    // baseplate size: chosen in the ⋯ menu, else from the piece count and the longest piece
+    // (so a frame of long plates fits with room around it); whole 8 x 8 plates, so the grid
+    // matches what you see. Saved, because workbench pieces sit just past the plate's edge.
+    plateN = prog.plateN || defaultPlate(set, inv, !!(prog.free || []).length);
+    if (prog.plateN !== plateN) { prog.plateN = plateN; ui.save(); }
     extent = new THREE.Box3(new THREE.Vector3(0, 0, 0), new THREE.Vector3(plateN + BENCH, 4, plateN));
   }
   const size = extent.getSize(new THREE.Vector3()), center = extent.getCenter(new THREE.Vector3());
