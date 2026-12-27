@@ -1,5 +1,6 @@
 // Converts LDraw parts (https://library.ldraw.org, CC BY 2.0) into small binary meshes the
-// game loads on demand: assets/ldraw/<name>.bin plus assets/ldraw/index.json.
+// game loads on demand: assets/ldraw/models.bin (all meshes back to back) plus
+// assets/ldraw/index.json ({parts: {rebrickable id: ldraw name}, at: {ldraw name: [offset, length]}}).
 //
 //   node tools/build_ldraw.mjs <ldraw dir> [--sets set.json ...] [--top N]
 //
@@ -110,7 +111,8 @@ function flatten(file, m, invert, tris, depth = 0, inStud = false) {
 
 // ---------- write ----------
 fs.mkdirSync(OUT, { recursive: true });
-const index = {};
+for (const f of fs.readdirSync(OUT)) if (f.endsWith('.bin')) fs.rmSync(path.join(OUT, f));   // older one-file-per-part output
+const index = {}, at = {}, chunks = [];
 let total = 0, made = 0, missing = 0;
 const done = new Map();   // ldraw name -> file written
 for (const id of want) {
@@ -142,11 +144,12 @@ for (const id of want) {
     const P = Buffer.from(new Int16Array(pos).buffer), pad = Buffer.alloc((4 - P.length % 4) % 4);
     const X = Buffer.from((big ? new Uint32Array(clean) : new Uint16Array(clean)).buffer);
     const buf = Buffer.concat([head, P, pad, X]);
-    fs.writeFileSync(path.join(OUT, name + '.bin'), buf);
+    at[name] = [total, buf.length]; chunks.push(buf);
     done.set(name, buf.length); total += buf.length; made++;
   }
   index[id] = name;
 }
-fs.writeFileSync(path.join(OUT, 'index.json'), JSON.stringify(index));
+fs.writeFileSync(path.join(OUT, 'models.bin'), Buffer.concat(chunks));
+fs.writeFileSync(path.join(OUT, 'index.json'), JSON.stringify({ parts: index, at }));
 if (unresolved.size) console.log('references not found:', [...unresolved].sort((a, b) => b[1] - a[1]).slice(0, 15).map(([r, n]) => `${r} (${n})`).join(', '));
 console.log(`${made} meshes, ${(total / 1048576).toFixed(1)} MB, ${Object.keys(index).length} part numbers mapped, ${missing} not in LDraw`);

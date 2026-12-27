@@ -38,8 +38,14 @@ export async function openXFiles(page, { skipSort = false } = {}) {
   await page.fill('#setNum', '21369'); await page.click('button[value=go]');
   await page.waitForSelector('button[value=save]', { timeout: 60000 }); await page.click('button[value=save]');
   await page.waitForFunction(() => document.querySelectorAll('.card').length === 3, null, { timeout: 60000 });
-  await page.click('.card:nth-child(3) button'); await page.waitForTimeout(2500);
-  if (skipSort) { await page.click('#menu'); await page.click('button[value=skip]'); await page.waitForTimeout(2500); }
+  await page.click('.card:nth-child(3) button'); await opened(page);
+  if (skipSort) { await page.click('#menu'); await page.click('button[value=skip]'); await opened(page); }
+}
+// wait until a set's screen is up (its pieces loaded), then a moment for it to settle
+async function opened(page) {
+  await page.waitForTimeout(300);
+  await page.waitForFunction(() => document.body.dataset.open, null, { timeout: 60000 });
+  await page.waitForTimeout(1500);
 }
 // the built-in cottage (card 2), straight to building
 export async function openCottage(page, { free = false } = {}) {

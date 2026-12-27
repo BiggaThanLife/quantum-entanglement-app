@@ -64,7 +64,7 @@ Units: 1 Blender unit = 1 stud. A plate is 0.4 tall, a brick 1.2.
 
 ## Exact piece shapes (LDraw)
 
-Most pieces use exact models from the [LDraw parts library](https://library.ldraw.org), the community library of LEGO part models, licensed CC BY 2.0 (credit: the LDraw contributors). `tools/build_ldraw.mjs` turns about 2,200 common parts into small binary meshes in `assets/ldraw/` (one `.bin` per part, plus `index.json` mapping Rebrickable numbers to LDraw files). The game loads only the pieces a set needs when it opens. A piece's footprint (which studs it covers, such as the notch in a corner tile) comes from its model, so what you see is what fits. A fix saved in Check shapes still wins over the LDraw model. Pieces LDraw doesn't have (mostly minifigure assemblies) fall back to the Blender or generated models.
+Most pieces use exact models from the [LDraw parts library](https://library.ldraw.org), the community library of LEGO part models, licensed CC BY 2.0 (credit: the LDraw contributors). `tools/build_ldraw.mjs` turns about 2,200 common parts into compact meshes packed into one file, `assets/ldraw/models.bin`, with `index.json` mapping Rebrickable numbers to LDraw parts and each part to its place in the pack. When a set opens, the game fetches only its pieces' bytes with range requests (if a server doesn't support those, it loads the pack once). A piece's footprint (which studs it covers, such as the notch in a corner tile) comes from its model, so what you see is what fits. A fix saved in Check shapes still wins over the LDraw model. Pieces LDraw doesn't have (mostly minifigure assemblies) fall back to the Blender or generated models.
 
 To rebuild after updating the library (download `complete.zip` from library.ldraw.org and unzip it):
 

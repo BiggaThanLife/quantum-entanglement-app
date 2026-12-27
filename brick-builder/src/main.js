@@ -30,6 +30,7 @@ function progressOf(set) {
   return 0.5 + 0.5 * (p.step || 0) / set.steps.length;
 }
 function renderHome() {
+  delete document.body.dataset.open;
   closeManual();
   cleanup?.(); cleanup = null; current = null;
   top.hidden = bottom.hidden = callout.hidden = true;
@@ -60,7 +61,7 @@ function renderHome() {
 
 // ---------- play ----------
 async function openSet(set) {
-  cleanup?.(); cleanup = null;
+  cleanup?.(); cleanup = null; delete document.body.dataset.open;
   current = set;
   // exact LDraw shapes for this set's pieces, before any appear
   const ids = inventoryOf(set).map(i => i.p);
@@ -90,6 +91,7 @@ async function openSet(set) {
   } else {
     cleanup = startBuild({ set, prog, ui, onExit: renderHome });
   }
+  document.body.dataset.open = set.id;   // for tests: this set's screen is up
 }
 
 $('#back').onclick = renderHome;

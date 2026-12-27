@@ -17,7 +17,9 @@ const server = http.createServer((req, res) => {
   if (!p.startsWith(APP)) { res.writeHead(403); return res.end(); }
   fs.readFile(p, (err, data) => {
     if (err) { res.writeHead(404); return res.end(); }
-    res.writeHead(200, { 'Content-Type': TYPES[path.extname(p)] || 'application/octet-stream' }); res.end(data);
+    const type = TYPES[path.extname(p)] || 'application/octet-stream', m = /^bytes=(\d+)-(\d+)$/.exec(req.headers.range || '');
+    if (m) { res.writeHead(206, { 'Content-Type': type, 'Content-Range': `bytes ${m[1]}-${m[2]}/${data.length}` }); return res.end(data.subarray(+m[1], +m[2] + 1)); }
+    res.writeHead(200, { 'Content-Type': type }); res.end(data);
   });
 });
 await new Promise((ok, bad) => server.listen(PORT, ok).on('error', bad));

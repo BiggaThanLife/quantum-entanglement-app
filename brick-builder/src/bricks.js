@@ -444,13 +444,28 @@ function procedural(p) {
 // ---------- LDraw models ----------
 // Exact part shapes from the LDraw library, converted by tools/build_ldraw.mjs into
 // assets/ldraw/<name>.bin. Only the parts of the set being played are fetched.
-let ldIndex = null;
+// All meshes sit back to back in one file, models.bin; index.json says where each starts.
+// A piece's bytes are fetched with a range request. If the server sends the whole file
+// instead, it is kept and sliced.
+let ldIndex = null, ldAt = {}, ldWhole = null;
+const LD_PACK = 'assets/ldraw/models.bin';
 const ldGeo = new Map(), ldRaw = new Map(), ldCells = new Map();   // ldCells: part -> Set of 'i,j' it covers
 export async function loadLdrawIndex() {
-  try { ldIndex = await (await fetch('assets/ldraw/index.json')).json(); } catch { ldIndex = {}; }
+  try { const j = await (await fetch('assets/ldraw/index.json')).json(); ldIndex = j.parts || {}; ldAt = j.at || {}; } catch { ldIndex = {}; }
   return Object.keys(ldIndex).length;
 }
 const ldName = id => ldIndex && (ldIndex[id] || ldIndex[id.replace(/(pr|pat)\d+.*$/, '')]) || null;
+async function ldBytes(name) {
+  const a = ldAt[name]; if (!a) return null;
+  const [o, n] = a;
+  if (!ldWhole) {
+    const r = await fetch(LD_PACK, { headers: { Range: `bytes=${o}-${o + n - 1}` } });
+    if (r.status === 206) return r.arrayBuffer();
+    if (!r.ok) return null;
+    ldWhole = r.arrayBuffer();                      // no range support: keep the whole file
+  }
+  return (await ldWhole).slice(o, o + n);
+}
 export const hasLdraw = id => ldGeo.has(String(id));
 // Fetch and build the LDraw models for these part numbers (8 at a time).
 export async function prepareParts(ids, onProgress) {
@@ -458,7 +473,7 @@ export async function prepareParts(ids, onProgress) {
   let done = 0;
   const one = async id => {
     const name = ldName(id);
-    if (!ldRaw.has(name)) ldRaw.set(name, fetch(`assets/ldraw/${name}.bin`).then(r => r.ok ? r.arrayBuffer() : null).catch(() => null));
+    if (!ldRaw.has(name)) ldRaw.set(name, ldBytes(name).catch(() => null));
     const buf = await ldRaw.get(name);
     const geo = buf && ldrawGeometry(buf, partDef(id));
     if (geo) {
@@ -468,6 +483,7 @@ export async function prepareParts(ids, onProgress) {
     onProgress?.(++done, need.length);
   };
   const queue = [...need];
+  if (queue.length) await one(queue.shift());       // the first one finds out whether ranges work
   await Promise.all(Array.from({ length: 8 }, async () => { while (queue.length) await one(queue.shift()); }));
   return need.length;
 }
