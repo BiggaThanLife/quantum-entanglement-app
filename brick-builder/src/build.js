@@ -7,7 +7,8 @@ import { makePiece, placeAt, setRotation, materialFor, footprint, cellsCovered, 
 import { compare, openShapeFix, POOR } from './shapefix.js';
 import { inventoryOf } from './sets.js';
 import { lookupElement, elementsFor } from './importer.js';
-import { partPictures } from './manual.js';
+import { partPictures, manualDoc, showManualPage, manualOpen } from './manual.js';
+import { stepIndex, stepParts, readAhead } from './steps.js';
 
 const partOf = id => partDef(id);
 const key = (p, c) => p + '/' + c;
@@ -42,6 +43,7 @@ export function startBuild({ set, prog, ui, onExit }) {
   const ghosts = new THREE.Group(); scene.add(ghosts);
   const anims = [];
   let selected = null;
+  let isteps = null;     // the manual's steps bar (imported sets), set up below
 
   // ---- inventory bookkeeping ----
   const inv = new Map(inventoryOf(set).map(i => [key(i.p, i.c), { p: i.p, c: Number(i.c), qty: i.qty }]));
@@ -519,11 +521,13 @@ export function startBuild({ set, prog, ui, onExit }) {
     if (!plan) { sound('bad'); ui.toast('No room there'); return; }
     clearPreview();
     if (plan.ids.length) { moveBy(plan.ids, plan.dy); b.lift = plan; ui.toast(`Lifted ${plan.ids.length} piece${plan.ids.length > 1 ? 's' : ''} to fit it under`); }
+    const fresh = !moving;      // a new piece from the tray, not one being moved
     moving = null;
     placedFree.push(b); use(b.p, b.c); addSolid(b, true); rebuildOcc(); sound('snap');
     prog.free = placedFree; ui.save();
     if (left(selected) <= 0) selected = null;
     renderTray(); freeTools();
+    if (fresh) isteps?.placed(key(b.p, b.c));
   }
   function undoFree() {
     const last = placedFree[placedFree.length - 1];
@@ -538,6 +542,7 @@ export function startBuild({ set, prog, ui, onExit }) {
     if (b.lift) moveBy(b.lift.ids, -b.lift.dy);
     used.set(key(b.p, b.c), used.get(key(b.p, b.c)) - 1);
     rebuildOcc(); prog.free = placedFree; ui.save(); renderTray(); freeTools();
+    isteps?.unplaced(key(b.p, b.c));
   }
 
   // ---- tap a placed piece: highlight it, show its number, move it or take it off ----
@@ -712,6 +717,7 @@ export function startBuild({ set, prog, ui, onExit }) {
 
   function onSelect() {
     if (guided) unpick();
+    isteps?.redraw();
     tray.querySelectorAll('.bin').forEach(el => el.classList.remove('sel'));
     renderTray();
     if (guided) {
@@ -853,6 +859,90 @@ export function startBuild({ set, prog, ui, onExit }) {
     rebuildOcc(); renderTray(); freeTools();
   }
 
+  // =============== the manual's steps, for imported sets ===============
+  // A bar over the tray: the step's number and the pieces its parts box asks for (read from
+  // the manual by steps.js). Tap a piece to take it from the tray; placing it ticks it off,
+  // and a finished step moves on to the next. Hidden or shown again from the ⋯ menu.
+  if (!guided && set.imported) isteps = manualSteps();
+  function manualSteps() {
+    const st = prog.ist ||= { i: 0, got: {} };
+    const bar = document.createElement('div'); bar.className = 'stepbar'; bar.hidden = true;
+    ui.bottom.prepend(bar);
+    let idx = null, parts = null, pics = {}, msg = '', gone = false, advance = 0;
+    const got = () => (st.got[st.i] ||= {});
+    const doneAll = () => !!parts?.length && parts.every(m => (got()[key(m.p, m.c)] || 0) >= m.qty);
+    const relayout = () => dispatchEvent(new Event('resize'));
+    function draw() {
+      if (gone) return;
+      bar.hidden = !!st.off;
+      if (st.off) { relayout(); return; }
+      if (!idx) { bar.innerHTML = `<div class="sbhead"><span class="grow sbnote">${esc(msg)}</span></div>`; relayout(); return; }
+      const s = idx.steps[st.i], last = idx.steps[idx.steps.length - 1].n;
+      const chips = parts === null ? '<span class="sbnote">Reading this step’s pieces…</span>'
+        : !parts.length ? '<span class="sbnote">No parts box found for this step. Use the manual.</span>'
+        : parts.map(m => {
+          const k = key(m.p, m.c), n = got()[k] || 0, done = n >= m.qty, name = `${colorInfo(m.c).name} ${partOf(m.p).name}`;
+          return `<button class="schip${done ? ' done' : ''}${inv.has(k) ? '' : ' odd'}${selected === k ? ' sel' : ''}" data-k="${esc(k)}" title="${esc(name)}">` +
+            `<img src="${pics[m.el] || picOf(m.p, m.c)}" alt="${esc(name)}"><em>${done ? '✓' : `${n}/${m.qty}`}</em>${m.sure ? '' : '<i>?</i>'}</button>`;
+        }).join('');
+      bar.innerHTML = `<div class="sbhead"><button data-s="prev" aria-label="Previous step"${st.i ? '' : ' disabled'}>‹</button>` +
+        `<b class="grow">Step ${s.n} <small>of ${last}</small></b><button data-s="book">📖 p${s.page}</button>` +
+        `<button data-s="next" aria-label="Next step"${st.i < idx.steps.length - 1 ? '' : ' disabled'}>›</button>` +
+        `<button data-s="hide" aria-label="Hide the steps">✕</button></div><div class="schips">${chips}</div>`;
+      relayout();
+    }
+    async function showParts() {
+      parts = null; draw();
+      const i = st.i, p = await stepParts(set.id, i);
+      if (gone || i !== st.i) return;
+      parts = p || []; draw();
+      readAhead(set.id, i + 1);
+      if (manualOpen(set.id)) showManualPage(set.id, idx.steps[i].page);
+    }
+    function go(d) {
+      clearTimeout(advance);
+      st.i = Math.max(0, Math.min(idx.steps.length - 1, st.i + d)); ui.save(); showParts();
+    }
+    bar.addEventListener('click', e => {
+      const b = e.target.closest('button'); if (!b || !idx) return;
+      if (b.dataset.s === 'prev') go(-1);
+      else if (b.dataset.s === 'next') go(1);
+      else if (b.dataset.s === 'book') showManualPage(set.id, idx.steps[st.i].page, true);
+      else if (b.dataset.s === 'hide') { st.off = true; ui.save(); draw(); ui.toast('Steps hidden. Show them again from the ⋯ menu'); }
+      else if (b.dataset.k) {
+        const k = b.dataset.k, m = parts.find(q => key(q.p, q.c) === k), name = `${colorInfo(m.c).name} ${partOf(m.p).name}`;
+        if (!inv.has(k)) ui.toast(`${name} isn’t in this set’s list. Tap the piece in the manual to check it`);
+        else if (left(k) <= 0) ui.toast(`${name}: all of them are used`);
+        else { choose(k); draw(); }
+      }
+    });
+    (async () => {
+      if (!(await manualDoc(set.id)) || gone) { bar.remove(); isteps = null; return; }
+      msg = 'Reading the manual’s steps…'; draw();
+      idx = await stepIndex(set.id, (n, of) => { if (n % 10 === 0) { msg = `Reading the manual’s steps… ${Math.round(n / of * 100)}%`; idx || draw(); } });
+      if (gone) return;
+      if (!idx?.steps.length) { bar.remove(); isteps = null; relayout(); return; }
+      st.i = Math.min(st.i, idx.steps.length - 1);
+      pics = (await partPictures(set.id)) || {};
+      if (!gone) showParts();
+    })();
+    return {
+      placed(k) {
+        const m = parts?.find(q => key(q.p, q.c) === k);
+        if (!m || (got()[k] || 0) >= m.qty) return;
+        got()[k] = (got()[k] || 0) + 1; ui.save(); draw();
+        if (doneAll()) {
+          ui.toast(`Step ${idx.steps[st.i].n} done ✓`);
+          const i = st.i;
+          advance = setTimeout(() => { if (!gone && st.i === i && doneAll() && i < idx.steps.length - 1) go(1); }, 1100);
+        }
+      },
+      unplaced(k) { if (got()[k] > 0) { got()[k]--; ui.save(); draw(); } },
+      redraw: draw,
+      cleanup() { gone = true; clearTimeout(advance); bar.remove(); },
+    };
+  }
+
   return () => {
     closed = true;
     callEl.removeEventListener('click', onCardTap); callEl.classList.remove('tappable');
@@ -862,6 +952,6 @@ export function startBuild({ set, prog, ui, onExit }) {
     stage.canvas.removeEventListener('pointerup', onUp);
     stage.canvas.removeEventListener('pointercancel', endDrag);
     controls.enabled = true;
-    benchBtn?.cleanup();
+    benchBtn?.cleanup(); isteps?.cleanup();
   };
 }

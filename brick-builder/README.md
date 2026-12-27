@@ -19,6 +19,7 @@ Over HTTPS (for example GitHub Pages) it can be added to the home screen and wor
 - **Sort**: full screen. Pick a piece up (it floats over the heap) and drop or toss it into the tray of its colour, or tap the piece and then the tray. The wrong tray throws it back. Hold a piece to see its colour. Large sets come in batches in up to 6 colours; choose how many pieces at once (Small 40, Big 100 or Huge 200) in the ⋯ menu while sorting. Big piles pour in waves of 40.
 - **Build**: pick the piece from the tray and tap its see-through ghost. Drag to orbit, pinch to zoom. **Hint** picks the next piece for you.
 - **Free build**: for imported sets, and for any set once it's finished. Tap the baseplate, use **Rotate**, then **Place**.
+- **The manual's steps** (imported sets with a manual): a bar over the tray shows the step number and the pieces its parts box asks for, read from the manual and matched against its parts list (a **?** marks a guess). Tap a piece to take it from the tray; placing it ticks it off, and a finished step moves to the next. **📖** opens the manual at the step's page, and an open manual follows along. The first visit reads the manual's text once (about 10 seconds); each page's pieces are read as you reach them. Hide or show the bar from the ⋯ menu.
 - **Baseplate size**: in free build, choose 16 to 64 studs square in the ⋯ menu. A new build starts big enough for the set's longest pieces with room around them. Pieces on the workbench move with the plate's edge, and the plate won't shrink past pieces on it.
 - **Find a piece**: tap 🔍 Find in the tray and type the number printed under the piece in the manual's parts list (like 4211613), a part number, or words such as "brown corner". Or tap that number (or its picture) in the manual viewer.
 - **Fix a piece**: tap a placed piece (or press and hold it while a tray piece is selected). It lifts and shows its name, colour and manual number, with **Move** (or just drag it), **Find more** and **To tray**.
@@ -85,6 +86,9 @@ src/build.js     guided build and free build
 src/bricks.js    catalogue, colours, geometry (LDraw, Blender .glb or generated)
 src/sets.js      built-in sets (step lists) and saved progress
 src/importer.js  PDF / CSV / Rebrickable import
+src/manual.js    manual viewer, parts-list pictures
+src/steps.js     steps and their pieces, read from a manual
+src/pieceid.js   matching a piece cut out of a page to the parts list
 assets/ldraw/    exact part meshes from LDraw (tools/build_ldraw.mjs)
 vendor/          three.js 0.187, pdf.js 4
 ```

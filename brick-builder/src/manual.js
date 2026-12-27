@@ -8,6 +8,7 @@ import { colorInfo } from './bricks.js';
 const DB = 'brick-builder', STORE = 'manuals';
 const PICS = '#pics2';     // stored pictures, per set (bump to redo them)
 const SIZES = '#sizes1';   // each picture's piece size on the page, in PDF points
+const STEPS = '#steps';    // the steps read from the manual (steps.js); keys start with this
 const sizes = new Map();    // setId -> { elementId: [w, h] }
 const picsP = new Map();    // setId -> Promise of { elementId: picture }
 const memory = new Map();   // fallback when IndexedDB is unavailable: kept until the page closes
@@ -36,7 +37,8 @@ export async function saveManual(setId, file) {
   const rec = { name: file.name, blob: new Blob([await file.arrayBuffer()], { type: 'application/pdf' }) };
   memory.set(setId, rec);
   picsP.delete(setId);
-  try { await tx('readwrite', s => { s.delete(setId + PICS); s.delete(setId + SIZES); return s.put(rec, setId); }); return true; } catch { return false; }
+  docs.delete(setId); forget?.(setId);
+  try { await tx('readwrite', s => { dropDerived(s, setId); return s.put(rec, setId); }); return true; } catch { return false; }
 }
 async function getManual(setId) {
   if (memory.has(setId)) return memory.get(setId);
@@ -44,9 +46,37 @@ async function getManual(setId) {
   catch { return null; }
 }
 export async function deleteManual(setId) {
-  memory.delete(setId); picsP.delete(setId);
-  try { await tx('readwrite', s => { s.delete(setId + PICS); s.delete(setId + SIZES); return s.delete(setId); }); } catch {}
+  memory.delete(setId); picsP.delete(setId); docs.delete(setId); forget?.(setId);
+  try { await tx('readwrite', s => { dropDerived(s, setId); return s.delete(setId); }); } catch {}
 }
+// what was worked out from a manual goes with it
+function dropDerived(s, setId) {
+  s.delete(setId + PICS); s.delete(setId + SIZES);
+  s.delete(IDBKeyRange.bound(setId + STEPS, setId + STEPS + '\uffff'));
+}
+// For steps.js: the opened PDF, and a place to keep what it reads (with the manual, in IndexedDB).
+const docs = new Map();
+let forget = null;
+export const onManualChanged = fn => { forget = fn; };
+export function manualDoc(setId) {
+  if (!docs.has(setId)) docs.set(setId, (async () => {
+    const rec = await getManual(setId); if (!rec) return null;
+    const lib = await pdfjs();
+    return lib.getDocument({ data: new Uint8Array(await rec.blob.arrayBuffer()) }).promise;
+  })().catch(() => null));
+  return docs.get(setId);
+}
+export const kv = {
+  get: async k => { try { return await tx('readonly', s => s.get(k)); } catch { return memory.get(k); } },
+  put: async (k, v) => { memory.set(k, v); try { await tx('readwrite', s => s.put(v, k)); } catch {} },
+};
+// turn the manual to a page (opening it if asked)
+export function showManualPage(id, n, openIt = false) {
+  store.set('bb.manualPage.' + id, String(n));
+  if (setId === id && doc && !panel.hidden) { go(n); return; }
+  if (openIt) { if (docFor === id && doc) pageNo = Math.min(doc.numPages, n); open(id); }
+}
+export const manualOpen = id => !!panel && !panel.hidden && setId === id;
 
 let pdfjsP;
 function pdfjs() {
@@ -154,11 +184,9 @@ async function show() {
       return;
     }
     empty.hidden = false; canvas.hidden = true; empty.innerHTML = '<p>Opening manual…</p>';
-    try {
-      const lib = await pdfjs();
-      doc = await lib.getDocument({ data: new Uint8Array(await rec.blob.arrayBuffer()) }).promise;
-      docFor = setId;
-    } catch (e) { empty.innerHTML = `<p>Could not open the manual: ${String(e.message).replace(/[<>&]/g, '')}</p>`; return; }
+    doc = await manualDoc(setId);       // one open copy, shared with the step reader
+    if (!doc) { empty.innerHTML = '<p>Could not open the manual.</p>'; return; }
+    docFor = setId;
     pageNo = Math.min(doc.numPages, parseInt(store.get('bb.manualPage.' + setId), 10) || 1);
   }
   empty.hidden = true; canvas.hidden = false;
@@ -324,9 +352,7 @@ async function loadPictures(setId) {
     const saved = await tx('readonly', s => s.get(key)), sz = await tx('readonly', s => s.get(setId + SIZES));
     if (saved && sz) { sizes.set(setId, sz); return saved; }   // pictures saved before sizes were kept get cut again
   } catch {}
-  const rec = await getManual(setId); if (!rec) return null;
-  const lib = await pdfjs();
-  const pdf = await lib.getDocument({ data: new Uint8Array(await rec.blob.arrayBuffer()) }).promise;
+  const pdf = await manualDoc(setId); if (!pdf) return null;
   const out = {}, sz = {};
   let found = false;
   // parts lists are at the end: walk back from the last page until they stop

@@ -104,6 +104,7 @@ $('#menu').onclick = () => {
       <button value="skip">Skip sorting</button>` : ''}
     ${set.steps && prog.phase !== 'sort' ? `<button value="mode">${prog.freeBuild ? 'Back to step-by-step' : 'Free build with these pieces'}</button>` : ''}
     ${prog.phase !== 'sort' && (!set.steps || prog.freeBuild) ? `<div class="pileSize"><small>Baseplate size (studs)</small><div>${PLATE_SIZES.map(n => `<button value="plate${n}" class="${n === prog.plateN ? 'on' : ''}">${n}<em>× ${n}</em></button>`).join('')}</div></div>` : ''}
+    ${set.imported && prog.phase !== 'sort' ? `<button value="isteps">${prog.ist?.off ? 'Show the manual’s steps' : 'Hide the manual’s steps'}</button>` : ''}
     <button value="reset">Start over (sort again)</button>
     ${set.imported ? '<button value="delete">Delete this set</button>' : ''}
     <div class="acts"><button value="">Close</button></div>`, (v) => {
@@ -113,6 +114,7 @@ $('#menu').onclick = () => {
       if (min) toast(`Pieces reach past ${n} studs: ${min} is the smallest that fits`);
       else { saveProgress(set.id, prog); openSet(set); toast(`Baseplate ${n} × ${n}`); }
     }
+    if (v === 'isteps') { prog.ist = { i: 0, got: {}, ...prog.ist, off: !prog.ist?.off }; saveProgress(set.id, prog); openSet(set); }
     if (v === 'skip') { prog.phase = 'build'; prog.sorted = []; saveProgress(set.id, prog); openSet(set); }
     if (v === 'mode') { prog.freeBuild = !prog.freeBuild; saveProgress(set.id, prog); openSet(set); }
     if (v === 'reset') ask('Reset all progress for this set?').then(ok => { if (ok) { resetProgress(set.id); openSet(set); } });
