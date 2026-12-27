@@ -62,7 +62,7 @@ export function startSort({ set, prog, ui, onDone }) {
 
   // ---- physics world ----
   const world = new CANNON.World({ gravity: new CANNON.Vec3(0, GRAVITY, 0) });
-  world.broadphase = new CANNON.SAPBroadphase(world);
+  world.broadphase = new CANNON.NaiveBroadphase();   // sweep-and-prune lost the leftmost trays' floors
   world.allowSleep = true;
   world.solver.iterations = 12;
   const brickMat = new CANNON.Material('brick'), woodMat = new CANNON.Material('wood');
@@ -125,7 +125,8 @@ export function startSort({ set, prog, ui, onDone }) {
     t.top = y0 + wh;
     t.label = document.createElement('div');
     t.label.className = 'trayLbl'; t.label.dataset.color = c;
-    t.label.innerHTML = `<b>${ci.name}</b><span class="ct"></span>`;
+    const short = ci.name.replace(/^Light\b/, 'Lt').replace(/^Dark\b/, 'Dk').replace(/\bBluish\b/, 'Bl.').replace(/^Trans-/, 'Tr-').replace(/\bMedium\b/, 'Med');
+    t.label.innerHTML = `<b title="${ci.name}">${short}</b><span class="ct"></span>`;
     labels.appendChild(t.label);
     return t;
   }
@@ -241,7 +242,14 @@ export function startSort({ set, prog, ui, onDone }) {
       h.quaternion.copy(b.quaternion);
       if (h !== drag?.h || !drag.moving) { checkTray(h, t); if (pile.includes(h)) checkStray(h, dt); }
     }
-    for (const h of settled) { const b = h.userData.body; h.position.copy(b.position); h.quaternion.copy(b.quaternion); }
+    for (const h of settled) {
+      const b = h.userData.body;
+      if (b.position.y < -1.5) {   // slipped through a tray floor: put it back in its tray
+        const t = trays.find(t => t.items.includes(h));
+        if (t) { b.position.set(t.x + (Math.random() - 0.5) * t.w * 0.3, t.top + 0.5, t.z + (Math.random() - 0.5) * t.d * 0.3); b.velocity.set(0, 0, 0); b.angularVelocity.set(0, 0, 0); }
+      }
+      h.position.copy(b.position); h.quaternion.copy(b.quaternion);
+    }
     for (let i = sinkers.length - 1; i >= 0; i--) {
       const s = sinkers[i]; s.k = Math.min(1, s.k + dt * 3);
       s.h.scale.setScalar(Math.max(0.01, 1 - s.k));
@@ -252,6 +260,8 @@ export function startSort({ set, prog, ui, onDone }) {
       const v = new THREE.Vector3(tr.x, tr.floorY, tr.z + tr.d / 2).project(stage.camera);
       tr.label.style.left = ((v.x + 1) / 2 * innerWidth) + 'px';
       tr.label.style.top = ((1 - v.y) / 2 * innerHeight) + 'px';
+      const a = new THREE.Vector3(tr.x - tr.w / 2, tr.floorY, tr.z + tr.d / 2).project(stage.camera), e = new THREE.Vector3(tr.x + tr.w / 2, tr.floorY, tr.z + tr.d / 2).project(stage.camera);
+      tr.label.style.maxWidth = Math.max(60, (e.x - a.x) / 2 * innerWidth - 4) + 'px';   // never wider than its tray
     }
     if (drag && !peek.hidden) placePeek(drag.cx, drag.cy);
   };
