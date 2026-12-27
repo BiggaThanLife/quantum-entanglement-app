@@ -410,7 +410,15 @@ export function startBuild({ set, prog, ui, onExit }) {
   let preview = null, previewRot = 0;
   const placedFree = prog.free || [];
   // the stud columns a placed piece covers (its real shape, not its bounding box)
-  const colsOf = b => cellsCovered(partOf(b.p), b.r).map(([x, z]) => [b.x + x, b.z + z]);
+  // a piece half a stud off the grid (on a jumper's stud) takes up both cells it straddles
+  const halves = v => Number.isInteger(v) ? [v] : [Math.floor(v), Math.ceil(v)];
+  const colsOf = b => {
+    const cells = cellsCovered(partOf(b.p), b.r).map(([x, z]) => [b.x + x, b.z + z]);
+    if (Number.isInteger(b.x) && Number.isInteger(b.z)) return cells;
+    const seen = new Set(), out = [];
+    for (const [x, z] of cells) for (const xx of halves(x)) for (const zz of halves(z)) { const k = xx + ',' + zz; if (!seen.has(k)) { seen.add(k); out.push([xx, zz]); } }
+    return out;
+  };
   const cellsOf = (b, dy = 0) => {
     const h = partOf(b.p).h, out = [];
     for (const [x, z] of colsOf(b)) for (let y = b.y + dy; y < b.y + dy + h; y++) out.push(x + ',' + y + ',' + z);
@@ -462,7 +470,8 @@ export function startBuild({ set, prog, ui, onExit }) {
     const q = pieceOf(hit.object);
     if (!q) return 1;                                   // the baseplate
     const n = hit.face ? hit.face.normal.clone().transformDirection(hit.object.matrixWorld) : new THREE.Vector3(0, 1, 0);
-    if (n.y > 0.5) return q.y + partOf(q.p).h;          // on top of it
+    const top = q.y + partOf(q.p).h;
+    if (n.y > 0.5 || hit.point.y > top * PLATE - 0.04) return top;   // on top of it (a stud's side counts as its top)
     if (n.y < -0.5) return Math.max(1, q.y - h);        // tapped its underside: go under
     return q.y;                                         // tapped a side: same level, beside it
   }
@@ -475,7 +484,33 @@ export function startBuild({ set, prog, ui, onExit }) {
     const it = inv.get(selected), p = partOf(it.p), { fw, fd } = footprint(p, previewRot);
     const x = THREE.MathUtils.clamp(Math.round(point.x - fw / 2), 0, plateN + BENCH - fw);
     const z = THREE.MathUtils.clamp(Math.round(point.z - fd / 2), 0, plateN - fd);
-    return { p: it.p, c: it.c, x, y: Math.max(1, y), z, r: previewRot };
+    return onJumper({ p: it.p, c: it.c, x, y: Math.max(1, y), z, r: previewRot }, point.x - fw / 2, point.z - fd / 2);
+  }
+  // Jumper plates have their stud in the middle, between the grid's studs. A piece put on
+  // one's top centres one of its cells on that stud, half a stud off the grid.
+  // rx, rz: where the piece's corner would be before snapping to the grid.
+  const isJumper = id => /\(Jumper|Jumper\)|Jumper Plate|Arch 1 x 2 Jumper/i.test(partOf(id).name);
+  function jumperStuds(q) {
+    const { fw, fd } = footprint(partOf(q.p), q.r), cx = q.x + fw / 2, cz = q.z + fd / 2;
+    if (!/^(34103|65509)$/.test(String(q.p))) return [[cx, cz]];        // two studs, a stud apart
+    return fw >= fd ? [[cx - 0.5, cz], [cx + 0.5, cz]] : [[cx, cz - 0.5], [cx, cz + 0.5]];
+  }
+  function onJumper(b, rx, rz) {
+    const { fw, fd } = footprint(partOf(b.p), b.r);
+    let best = null, bd = Infinity;
+    for (const q of placedFree) {
+      if (q === moving || !isJumper(q.p) || q.y + partOf(q.p).h !== b.y) continue;
+      for (const [sx, sz] of jumperStuds(q)) {
+        const ax = sx - 0.5, az = sz - 0.5;                               // a cell centred on the stud starts here
+        if (Number.isInteger(ax) && Number.isInteger(az)) continue;       // already on the grid
+        const d = Math.hypot(rx + fw / 2 - sx, rz + fd / 2 - sz);
+        if (d > Math.max(fw, fd) / 2 + 0.6 || d >= bd) continue;           // only when the piece is over that stud
+        const x = ax + THREE.MathUtils.clamp(Math.round(rx - ax), 1 - fw, 0), z = az + THREE.MathUtils.clamp(Math.round(rz - az), 1 - fd, 0);
+        if (x < 0 || z < 0 || x + fw > plateN + BENCH || z + fd > plateN) continue;
+        best = { ...b, x, z }; bd = d;
+      }
+    }
+    return best && restLevel(best) <= b.y ? best : b;
   }
   function showPreview(b) {
     const o = preview && preview.userData.b;
@@ -796,8 +831,10 @@ export function startBuild({ set, prog, ui, onExit }) {
     const x = THREE.MathUtils.clamp(Math.round(pt.x + drag.dx), 0, plateN + BENCH - fw);
     const z = THREE.MathUtils.clamp(Math.round(pt.z + drag.dz), 0, plateN - fd);
     if (x === o.x && z === o.z) return;
-    const b = { ...o, x, z };
+    let b = { ...o, x, z };
     b.y = Math.min(drag.y, restLevel(b));     // keep its level (so it can slide under), but never float
+    b = onJumper(b, pt.x + drag.dx, pt.z + drag.dz);
+    if (b.x === o.x && b.z === o.z && b.y === o.y) return;
     showPreview(b);
   };
   const endDrag = () => { if (drag) { drag = null; controls.enabled = true; down = null; } };

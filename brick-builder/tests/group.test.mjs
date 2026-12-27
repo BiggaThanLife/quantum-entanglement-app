@@ -12,7 +12,8 @@ export default async function (t, { page }) {
   p = await proj(page, bench + 2.5, 1.6, 2.5); await page.mouse.click(p.x, p.y); await sleep(300); await page.click('[data-a=place]'); await sleep(600);
   await page.evaluate(() => document.querySelector('.tray .bin.sel')?.click());
   const built = await freeRecs(page); t.eq(built.length, 2, 'pieces on the workbench');
-  const rel = r => r.map(b => [b.x - r[0].x, b.y - r[0].y, b.z - r[0].z]);
+  // each piece's place relative to the lowest, in a fixed order
+  const rel = r => { const o = [...r].sort((a, b) => a.y - b.y || a.x - b.x || a.z - b.z); return o.map(b => [b.p, b.x - o[0].x, b.y - o[0].y, b.z - o[0].z]); };
   p = await proj(page, bench + 2.5, 0.9, 3.0); await page.mouse.click(p.x, p.y); await sleep(800);
   if (!t.ok(await page.$('[data-a=gmove]'), 'card offers Move 2 together')) return;
   await page.click('[data-a=gmove]'); await sleep(400);
