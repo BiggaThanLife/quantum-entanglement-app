@@ -2,9 +2,13 @@
 // over the top of the screen, so you can read a page and build underneath it.
 // PDFs are stored in IndexedDB (localStorage is far too small for a 70 MB manual).
 import { store } from './sets.js';
+import { cutOut, references, matchPiece, matchColour } from './pieceid.js';
+import { colorInfo } from './bricks.js';
 
 const DB = 'brick-builder', STORE = 'manuals';
 const PICS = '#pics2';     // stored pictures, per set (bump to redo them)
+const SIZES = '#sizes1';   // each picture's piece size on the page, in PDF points
+const sizes = new Map();    // setId -> { elementId: [w, h] }
 const picsP = new Map();    // setId -> Promise of { elementId: picture }
 const memory = new Map();   // fallback when IndexedDB is unavailable: kept until the page closes
 
@@ -32,7 +36,7 @@ export async function saveManual(setId, file) {
   const rec = { name: file.name, blob: new Blob([await file.arrayBuffer()], { type: 'application/pdf' }) };
   memory.set(setId, rec);
   picsP.delete(setId);
-  try { await tx('readwrite', s => { s.delete(setId + PICS); return s.put(rec, setId); }); return true; } catch { return false; }
+  try { await tx('readwrite', s => { s.delete(setId + PICS); s.delete(setId + SIZES); return s.put(rec, setId); }); return true; } catch { return false; }
 }
 async function getManual(setId) {
   if (memory.has(setId)) return memory.get(setId);
@@ -41,7 +45,7 @@ async function getManual(setId) {
 }
 export async function deleteManual(setId) {
   memory.delete(setId); picsP.delete(setId);
-  try { await tx('readwrite', s => { s.delete(setId + PICS); return s.delete(setId); }); } catch {}
+  try { await tx('readwrite', s => { s.delete(setId + PICS); s.delete(setId + SIZES); return s.delete(setId); }); } catch {}
 }
 
 let pdfjsP;
@@ -79,7 +83,7 @@ export function initManual(opts) {
     const a = e.target.closest('button')?.dataset.m;
     if (a === 'prev') go(pageNo - 1);
     else if (a === 'next') go(pageNo + 1);
-    else if (a === 'zoom') { zoom = zoom === 1 ? 2 : zoom === 2 ? 3 : 1; render(); }
+    else if (a === 'zoom') setZoom(zoom === 1 ? 2 : zoom === 2 ? 3 : 1);
     else if (a === 'close') close();
     else if (a === 'goto' && doc) {
       const pgBtn = panel.querySelector('.pg');
@@ -159,6 +163,9 @@ async function show() {
   }
   empty.hidden = true; canvas.hidden = false;
   render();
+  // get the parts list ready for tap-to-identify while the reader looks at the page
+  const sid = setId;
+  setTimeout(() => partPictures(sid).then(p => p && references(sid, p, partSizes(sid))).catch(() => {}), 1500);
 }
 
 function go(n) {
@@ -183,7 +190,7 @@ function tapFind(x, y) {
     const d = Math.max(0, below) + Math.abs(px - cx) * 0.5;
     if (d < bestD) { bestD = d; best = it; }
   }
-  if (!best) return;
+  if (!best) { identify(x, y); return; }
   const ev = new CustomEvent('bb:find', { detail: best.id, cancelable: true });
   if (dispatchEvent(ev)) toast(`Piece #${best.id}: open the build to find it in your tray`);
   const mark = panel.querySelector('.mmark') || panel.querySelector('.mview').appendChild(Object.assign(document.createElement('div'), { className: 'mmark' }));
@@ -193,34 +200,114 @@ function tapFind(x, y) {
   mark.classList.remove('on'); void mark.offsetWidth; mark.classList.add('on');
 }
 
+// A tap on a piece in a building step: say which piece and colour it is, from the parts list.
+const escH = t => String(t ?? '').replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+const rgb = c => `rgb(${c[0]},${c[1]},${c[2]})`;
+let idBusy = false;
+async function identify(x, y) {
+  if (idBusy) return;
+  const canvas = panel.querySelector('.mview canvas'), r = canvas.getBoundingClientRect();
+  const k = canvas.width / r.width, cut = cutOut(canvas, (x - r.left) * k, (y - r.top) * k);
+  if (!cut) return;
+  idBusy = true;
+  const slow = setTimeout(() => toast('Reading the parts list (only the first time)…'), 500);
+  try {
+    const pics = await partPictures(setId);
+    if (!pics || !Object.keys(pics).length) { toast('This manual has no parts list to compare with'); return; }
+    if (!cut.big) markBox(cut.box.x / k, cut.box.y / k, cut.box.w / k, cut.box.h / k);
+    const list = await references(setId, pics, partSizes(setId));
+    if (cut.box) cut.pt = [cut.box.w / +canvas.dataset.ppt, cut.box.h / +canvas.dataset.ppt];
+    clearTimeout(slow);
+    showMatches(cut, cut.big ? null : matchPiece(cut, list, setId), cut.big ? matchColour(cut.col, list) : matchColour(cut.col, list, 2));
+    window.__bbLastId = { box: cut.box && { ...cut.box, k }, col: cut.col, pt: cut.box && [cut.box.w / +canvas.dataset.ppt, cut.box.h / +canvas.dataset.ppt], sizes: partSizes(setId) };   // test hook
+  } finally { idBusy = false; clearTimeout(slow); }
+}
+function markBox(x, y, w, h) {
+  const mark = panel.querySelector('.mmark') || panel.querySelector('.mview').appendChild(Object.assign(document.createElement('div'), { className: 'mmark' }));
+  const c = panel.querySelector('.mview canvas');
+  Object.assign(mark.style, { left: (c.offsetLeft + x - 5) + 'px', top: (c.offsetTop + y - 5) + 'px', width: (w + 10) + 'px', height: (h + 10) + 'px' });
+  mark.classList.remove('on'); void mark.offsetWidth; mark.classList.add('on');
+}
+function showMatches(cut, pieces, colours) {
+  document.querySelector('.idSheet')?.remove();
+  const sheet = document.createElement('div');
+  sheet.className = 'findSheet idSheet';
+  const swatch = c => `<i class="csw" style="background:${colorInfo(c).hex}"></i>`;
+  const pieceRows = (pieces || []).map((m, i) => `<button class="frow" data-el="${escH(m.el)}">
+      <img src="${m.url}" alt=""><span><b>${escH(m.name || 'Piece #' + m.el)}</b>
+      <small>${m.c != null ? swatch(m.c) + escH(colorInfo(m.c).name) + ' · ' : ''}#${escH(m.el)}</small></span>
+      <em class="${m.sure ? 'sure' : i > 0 && m.score <= pieces[0].score * 0.7 ? 'dim' : ''}">${m.sure ? '✓ This one' : i === 0 ? 'Most likely' : m.score > pieces[0].score * 0.7 ? 'Possible' : 'Less likely'}</em></button>`).join('');
+  const colourRows = colours.map((m, i) => `<div class="idcol"><i class="csw big" style="background:${rgb(m.col)}"></i>
+      <span>${swatch(m.c)}<b>${escH(colorInfo(m.c).name)}</b>${i === 0 ? ' <small>closest</small>' : ''}</span><img src="${m.url}" alt=""></div>`).join('');
+  sheet.innerHTML = `<div class="fbar"><b class="ftitle">${cut.big ? 'Colour here' : 'This piece is'}</b><button class="x" aria-label="Close">✕</button></div>
+    <div class="idtap"><i class="csw big" style="background:${rgb(cut.col)}"></i>
+      <small>${cut.big ? 'The colour you tapped, compared with how this manual prints each colour in the set:'
+        : 'Matched against the parts list at the back of the manual, where every piece is printed in its exact colour. Tap one to take it from your tray.'}</small></div>
+    ${pieces ? `<div class="flist">${pieceRows}</div>` : ''}
+    ${colours.length ? `<div class="idcols">${pieces ? '<div class="fnote">Colour check: the closest colours as this manual prints them</div>' : ''}${colourRows}</div>` : ''}
+    ${cut.big ? '<div class="fnote">Tip: tap a piece in the box at the top of the step (the pieces you need) to name the exact piece.</div>' : ''}`;
+  document.body.appendChild(sheet);
+  const close = () => sheet.remove();
+  sheet.querySelector('.x').onclick = close;
+  sheet.addEventListener('click', e => {
+    if (e.target === sheet) return close();
+    const b = e.target.closest('.frow'); if (!b) return;
+    close();
+    const ev = new CustomEvent('bb:find', { detail: b.dataset.el, cancelable: true });
+    if (dispatchEvent(ev)) toast(`Piece #${b.dataset.el}: open the build to find it in your tray`);
+  });
+}
+
+// Zoom about the middle of what's showing; back at 1x the page sits centred again.
+function setZoom(z) {
+  const view = panel.querySelector('.mview');
+  const cx = (view.scrollLeft + view.clientWidth / 2) / Math.max(1, view.scrollWidth), cy = (view.scrollTop + view.clientHeight / 2) / Math.max(1, view.scrollHeight);
+  zoom = z;
+  panel.querySelector('[data-m=zoom]').textContent = z === 1 ? 'Zoom' : `Zoom ${z}×`;
+  render().then(() => {
+    if (z === 1) { view.scrollLeft = 0; view.scrollTop = 0; return; }
+    view.scrollLeft = cx * view.scrollWidth - view.clientWidth / 2;   // keep the same spot in the middle
+    view.scrollTop = cy * view.scrollHeight - view.clientHeight / 2;
+  });
+}
+let drawSeq = 0;
+// Draw the page off-screen, then swap it in. Only the latest call gets to swap, so quick taps
+// (zoom, page turns) can never leave an older drawing, at the wrong size, on screen.
 async function render() {
   if (!doc || panel.hidden) return;
+  const my = ++drawSeq;
   panel.querySelector('.pg').textContent = `Page ${pageNo} / ${doc.numPages}`;
-  const view = panel.querySelector('.mview'), canvas = panel.querySelector('canvas');
+  const view = panel.querySelector('.mview');
   const page = await doc.getPage(pageNo);
+  if (my !== drawSeq) return;
   const base = page.getViewport({ scale: 1 });
   // fit the whole page in the panel, then zoom from there
   const fit = Math.min((view.clientWidth - 8) / base.width, (view.clientHeight - 8) / base.height);
   const cssScale = fit * zoom, dpr = Math.min(devicePixelRatio || 1, 2.5);
   const vp = page.getViewport({ scale: cssScale * dpr });
   task?.cancel();
+  const canvas = document.createElement('canvas');
   canvas.width = vp.width; canvas.height = vp.height;
   canvas.style.width = vp.width / dpr + 'px'; canvas.style.height = vp.height / dpr + 'px';
-  view.classList.toggle('zoomed', zoom > 1);
   task = page.render({ canvasContext: canvas.getContext('2d'), viewport: vp });
-  const drawn = task.promise.catch(() => {});   // cancelled when the page changes: fine
-  ids = [];
+  const ok = await task.promise.then(() => true, () => false);   // cancelled by a newer draw: drop it
+  if (!ok || my !== drawSeq) return;
+  const old = panel.querySelector('.mview canvas');
+  old.replaceWith(canvas); canvas.dataset.ppt = cssScale * dpr;   // canvas pixels per PDF point
+  view.classList.toggle('zoomed', zoom > 1);
+  const found = [];
   try {
     const lib = await pdfjs(), css = page.getViewport({ scale: cssScale }), text = await page.getTextContent();
     for (const it of text.items) {
       const id = (it.str || '').trim();
       if (!/^\d{4,8}$/.test(id)) continue;
       const t = lib.Util.transform(css.transform, it.transform), fh = Math.hypot(t[2], t[3]);
-      ids.push({ id, x: t[4], y: t[5] - fh, w: it.width * cssScale, h: fh });
+      found.push({ id, x: t[4], y: t[5] - fh, w: it.width * cssScale, h: fh });
     }
   } catch {}
+  if (my !== drawSeq) return;
+  ids = found;
   window.__bbManualIds = ids;   // test hook
-  await drawn;
 }
 
 // ---------- piece pictures from the parts list ----------
@@ -233,11 +320,14 @@ export function partPictures(setId) {
 }
 async function loadPictures(setId) {
   const key = setId + PICS;
-  try { const saved = await tx('readonly', s => s.get(key)); if (saved) return saved; } catch {}
+  try {
+    const saved = await tx('readonly', s => s.get(key)), sz = await tx('readonly', s => s.get(setId + SIZES));
+    if (saved && sz) { sizes.set(setId, sz); return saved; }   // pictures saved before sizes were kept get cut again
+  } catch {}
   const rec = await getManual(setId); if (!rec) return null;
   const lib = await pdfjs();
   const pdf = await lib.getDocument({ data: new Uint8Array(await rec.blob.arrayBuffer()) }).promise;
-  const out = {};
+  const out = {}, sz = {};
   let found = false;
   // parts lists are at the end: walk back from the last page until they stop
   for (let n = pdf.numPages; n >= Math.max(1, pdf.numPages - 20); n--) {
@@ -262,14 +352,17 @@ async function loadPictures(setId) {
       const right = ids.filter(o => o.x > id.x + 15 && o.y < top && o.y > id.y - 200).reduce((m, o) => Math.min(m, o.x), id.x + 110) - 3;
       const [x0, y0] = vp.convertToViewportPoint(id.x - 4, top), [x1, y1] = vp.convertToViewportPoint(right, bottom);
       const pic = crop(ctx, Math.max(0, x0), Math.max(0, y0), Math.min(canvas.width, x1), Math.min(canvas.height, y1));
-      if (pic) out[id.s] = pic;
+      if (pic) { out[id.s] = pic; sz[id.s] = [lastCrop[0] / scale, lastCrop[1] / scale]; }
     }
   }
-  try { await tx('readwrite', s => s.put(out, key)); } catch {}
+  sizes.set(setId, sz);
+  try { await tx('readwrite', s => { s.put(sz, setId + SIZES); return s.put(out, key); }); } catch {}
   return out;
 }
 // Trim the page background off a region and scale it to 96px on the manual's own background
 // (dark pieces stay readable on it).
+let lastCrop = [0, 0];   // size of the last piece cut out, in canvas pixels
+export const partSizes = setId => sizes.get(setId) || null;
 function crop(ctx, x0, y0, x1, y1) {
   const w = Math.floor(x1 - x0), h = Math.floor(y1 - y0);
   if (w < 8 || h < 8) return null;
@@ -282,7 +375,8 @@ function crop(ctx, x0, y0, x1, y1) {
   }
   if (maxX < 0 || maxX - minX < 4 || maxY - minY < 4) return null;
   const tmp = document.createElement('canvas'); tmp.width = w; tmp.height = h; tmp.getContext('2d').putImageData(img, 0, 0);
-  const cw = maxX - minX + 1, ch = maxY - minY + 1, S = 96, k = Math.min((S - 8) / cw, (S - 8) / ch);
+  const cw = maxX - minX + 1, ch = maxY - minY + 1; lastCrop = [cw, ch];
+  const S = 96, k = Math.min((S - 8) / cw, (S - 8) / ch);
   const c = document.createElement('canvas'); c.width = c.height = S;
   const cx = c.getContext('2d'); cx.fillStyle = `rgb(${bg[0]},${bg[1]},${bg[2]})`; cx.fillRect(0, 0, S, S);
   cx.drawImage(tmp, minX, minY, cw, ch, (S - cw * k) / 2, (S - ch * k) / 2, cw * k, ch * k);
