@@ -671,6 +671,20 @@ export function startBuild({ set, prog, ui, onExit }) {
     groupRecs({ ...at, y: 0 }).forEach((q, i) => { y = Math.max(y, restLevel(q) - gmove.recs[i].dy); });
     return y;
   }
+  // A group put on jumper plates: one of its bottom pieces centres on a jumper's stud, and the
+  // rest come along. rx, rz: where the group's corner would be before snapping to the grid.
+  function groupOnJumper(at, rx, rz) {
+    let best = null, bd = Infinity;
+    for (const q of gmove.recs) {
+      if (q.dy !== 0) continue;
+      const b = { p: q.p, c: q.c, r: q.r, x: at.x + q.dx, y: at.y, z: at.z + q.dz };
+      const s = onJumper(b, rx + q.dx, rz + q.dz);
+      if (s === b) continue;
+      const to = { x: s.x - q.dx, y: at.y, z: s.z - q.dz }, d = Math.hypot(to.x - rx, to.z - rz);
+      if (d < bd && groupFits(to)) { bd = d; best = to; }
+    }
+    return best || at;
+  }
   function startGroupMove() {
     if (!picked || guided) return;
     const grp = groupOf(picked.b); unpick();
@@ -822,9 +836,10 @@ export function startBuild({ set, prog, ui, onExit }) {
     if (gmove) {
       const x = THREE.MathUtils.clamp(Math.round(pt.x + drag.dx), 0, plateN + BENCH - gmove.gw);
       const z = THREE.MathUtils.clamp(Math.round(pt.z + drag.dz), 0, plateN - gmove.gd);
-      if (x === o.x && z === o.z) return;
       const rest = groupRest({ x, z });       // keep its level if it fits there (to slide under), else sit on top
-      showGroup({ x, z, y: drag.y < rest && groupFits({ x, z, y: drag.y }) ? drag.y : rest });
+      const at = groupOnJumper({ x, z, y: drag.y < rest && groupFits({ x, z, y: drag.y }) ? drag.y : rest }, pt.x + drag.dx, pt.z + drag.dz);
+      if (at.x === o.x && at.z === o.z && at.y === o.y) return;
+      showGroup(at);
       return;
     }
     const { fw, fd } = footprint(partOf(o.p), o.r);
@@ -859,7 +874,7 @@ export function startBuild({ set, prog, ui, onExit }) {
       const hit = pick(e.clientX, e.clientY, [base, solid])[0]; if (!hit) return;
       const x = THREE.MathUtils.clamp(Math.round(hit.point.x - gmove.gw / 2), 0, plateN + BENCH - gmove.gw);
       const z = THREE.MathUtils.clamp(Math.round(hit.point.z - gmove.gd / 2), 0, plateN - gmove.gd);
-      showGroup({ x, z, y: groupRest({ x, z }) });
+      showGroup(groupOnJumper({ x, z, y: groupRest({ x, z }) }, hit.point.x - gmove.gw / 2, hit.point.z - gmove.gd / 2));
     } else if (!selected || (moving && !preview)) {
       const b = solidAt(e.clientX, e.clientY); if (b) pickPiece(b);
     } else if (selected) {
@@ -869,9 +884,10 @@ export function startBuild({ set, prog, ui, onExit }) {
       if (preview && isIn(hit.object, preview)) return;   // only the Place button places
       const h = partOf(inv.get(selected).p).h;
       const pt = hit.point.clone();
-      if (hit.face && pieceOf(hit.object)) {   // side tap: step out beside the piece
+      const tq = pieceOf(hit.object);
+      if (hit.face && tq) {   // side tap: step out beside the piece (not a stud's side: that's its top)
         const nrm = hit.face.normal.clone().transformDirection(hit.object.matrixWorld);
-        if (Math.abs(nrm.y) < 0.5) {
+        if (Math.abs(nrm.y) < 0.5 && hit.point.y <= (tq.y + partOf(tq.p).h) * PLATE - 0.04) {
           const { fw, fd } = footprint(partOf(inv.get(selected).p), previewRot);
           nrm.setY(0).normalize();
           pt.x += nrm.x * (fw / 2 + 0.01); pt.z += nrm.z * (fd / 2 + 0.01);
