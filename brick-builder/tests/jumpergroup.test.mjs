@@ -1,5 +1,5 @@
 // A sub-assembly moved together onto a 2 x 2 jumper (stud where four grid squares meet)
-// centres on its stud, half a stud off the grid both ways, as in set 21046's step 17.
+// centres on its stud, half a stud off the grid both ways, as in step 17 of the user's set 5346 manual.
 import { openXFiles, placeAt, freeRecs, pickByFind, proj, topOf, sleep } from './lib.mjs';
 export const needsManual = true;
 export default async function (t, { page }) {
