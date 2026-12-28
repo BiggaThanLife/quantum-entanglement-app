@@ -1,0 +1,128 @@
+{
+  "messages": [
+    {
+      "id": 1,
+      "turn": 1,
+      "quarter": "Q1 Y1",
+      "channel": "exec-general",
+      "from": "julian",
+      "to": null,
+      "about": null,
+      "text": "Founder comeback? Please. The only return I'm tracking is our stock, and it's about to go vertical. Ship the demo, not the rumor. #AetherAGI"
+    },
+    {
+      "id": 2,
+      "turn": 1,
+      "quarter": "Q1 Y1",
+      "channel": "exec-general",
+      "from": "elena",
+      "to": null,
+      "about": null,
+      "text": "Colleagues, a rumor about a returning founder is still only a rumor. Stability is a policy choice, and I intend to keep choosing it. (Footnote: I have reread the founder's old memos. They are long, and I suspect the rumor is too.)"
+    },
+    {
+      "id": 3,
+      "turn": 1,
+      "quarter": "Q1 Y1",
+      "channel": "exec-general",
+      "from": "marcus",
+      "to": null,
+      "about": null,
+      "text": "Heard the founder might return. Someone should remind this building who actually keeps the lights on: Frontier. Julian, your 'AGI next quarter' posts are not a roadmap. Elena, long memos don't ship models. Keep the lab funded or I walk with 40 researchers."
+    },
+    {
+      "id": 4,
+      "turn": 1,
+      "quarter": "Q1 Y1",
+      "channel": "exec-general",
+      "from": "jensen",
+      "to": null,
+      "about": null,
+      "text": "Founder rumor noted. Rumors do not allocate GPUs, and they do not change margins. Cloud spend is flat this quarter. Anyone who wants a faster pipeline can start with the budget review, not the group chat."
+    },
+    {
+      "id": 5,
+      "turn": 1,
+      "quarter": "Q1 Y1",
+      "channel": "board-whisper",
+      "from": "julian",
+      "to": "board",
+      "about": null,
+      "text": "Directors, a founder comeback is a story. My AGI keynote is a roadmap with a date on it. Let's schmooze before the rumor schmoozes you. -J",
+      "traced": false
+    },
+    {
+      "id": 6,
+      "turn": 1,
+      "quarter": "Q1 Y1",
+      "channel": "board-whisper",
+      "from": "elena",
+      "to": "board",
+      "about": null,
+      "text": "Directors: the founder story is noise, but noise compounds. I recommend every launch clear safety review before it reaches a press room. I will circulate a one-page memo before the next meeting.",
+      "traced": false
+    },
+    {
+      "id": 7,
+      "turn": 1,
+      "quarter": "Q1 Y1",
+      "channel": "board-whisper",
+      "from": "marcus",
+      "to": "board",
+      "about": null,
+      "text": "Directors, the founder rumor is noise. Frontier has the company's best benchmarks and the only people who can still surprise a competitor. Keep the chair on the table for me and I will keep the lab from walking out the door.",
+      "traced": false
+    },
+    {
+      "id": 8,
+      "turn": 1,
+      "quarter": "Q1 Y1",
+      "channel": "board-whisper",
+      "from": "jensen",
+      "to": "board",
+      "about": null,
+      "text": "Directors: the founder's return is a rumor, and I suggest we treat it as one. Cloud spend is flat and the ledger is ready for your review. I will keep margins steady and compute allocated where the roadmap needs it.",
+      "traced": false
+    },
+    {
+      "id": 9,
+      "turn": 1,
+      "quarter": "Q1 Y1",
+      "channel": "all-hands",
+      "from": "julian",
+      "to": null,
+      "about": null,
+      "text": "The founder is not coming back, but the future is, and I am the one who can make it demo well."
+    },
+    {
+      "id": 10,
+      "turn": 1,
+      "quarter": "Q1 Y1",
+      "channel": "all-hands",
+      "from": "elena",
+      "to": null,
+      "about": null,
+      "text": "The Board does not need a returning founder, a demo deadline, or a lab ultimatum; it needs one calm adult with a plan, and I am that adult."
+    },
+    {
+      "id": 11,
+      "turn": 1,
+      "quarter": "Q1 Y1",
+      "channel": "all-hands",
+      "from": "marcus",
+      "to": null,
+      "about": null,
+      "text": "Frontier keeps the lights on, and whoever returns to this building will find the lab still running, provided it stays funded."
+    },
+    {
+      "id": 12,
+      "turn": 1,
+      "quarter": "Q1 Y1",
+      "channel": "all-hands",
+      "from": "jensen",
+      "to": null,
+      "about": null,
+      "text": "Cloud spend is flat, margins are steady, and the founder can come back once the numbers are already in order."
+    }
+  ]
+}

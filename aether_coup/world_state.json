@@ -1,0 +1,385 @@
+{
+  "game": "AetherCorp Succession",
+  "seed": 2027,
+  "turn": 1,
+  "final_turn": 12,
+  "quarter": "Q1 Y1",
+  "phase": "resolved",
+  "status": "active",
+  "winner": null,
+  "company": {
+    "stock_price": 100.1,
+    "prev_stock_price": 100.0,
+    "stock_delta_pct": 0.1,
+    "market_cap_b": 100.1,
+    "cash_b": 19.6,
+    "tech_level": 1.03,
+    "regulatory_heat": 15
+  },
+  "execs": {
+    "julian": {
+      "name": "Julian Voss",
+      "title": "Chief Product Officer",
+      "archetype": "The Hype Evangelist",
+      "board_trust": 40,
+      "employee_loyalty": 48,
+      "credit_claimed": 0,
+      "scandal_heat": 0,
+      "compute_pct": 25.0,
+      "ceo_score": 32.0,
+      "fired": false,
+      "moves": [
+        {
+          "turn": 1,
+          "action": "SCHMOOZE_BOARD",
+          "target": null,
+          "outcome": "directors saw through it",
+          "rationale": "A founder comeback is a hype emergency, and the only way to keep my 10 Trust is to be the executive the board already believes in. Elena wants to talk about policy and Marcus wants his lab funded, so I will hold the room while they argue about footnotes.",
+          "board_pitch": "The founder is not coming back, but the future is, and I am the one who can make it demo well."
+        }
+      ],
+      "history": {
+        "board_trust": [
+          50,
+          40
+        ],
+        "employee_loyalty": [
+          50,
+          48
+        ],
+        "credit_claimed": [
+          0,
+          0
+        ],
+        "scandal_heat": [
+          0,
+          0
+        ],
+        "compute_pct": [
+          25.0,
+          25.0
+        ],
+        "ceo_score": [
+          37.5,
+          32.0
+        ]
+      }
+    },
+    "elena": {
+      "name": "Elena Vance",
+      "title": "Chief Safety & Policy Officer",
+      "archetype": "The Constitutionalist",
+      "board_trust": 59,
+      "employee_loyalty": 48,
+      "credit_claimed": 0,
+      "scandal_heat": 0,
+      "compute_pct": 25.0,
+      "ceo_score": 41.5,
+      "fired": false,
+      "moves": [
+        {
+          "turn": 1,
+          "action": "SCHMOOZE_BOARD",
+          "target": null,
+          "outcome": "won over directors",
+          "rationale": "A founder rumor is the one crisis I can answer with a memo, and the Board is the only audience that reads memos. Spending my time on Julian's posts or Marcus's tantrums would waste a quarter I need for the Board's trust.",
+          "board_pitch": "The Board does not need a returning founder, a demo deadline, or a lab ultimatum; it needs one calm adult with a plan, and I am that adult."
+        }
+      ],
+      "history": {
+        "board_trust": [
+          50,
+          59
+        ],
+        "employee_loyalty": [
+          50,
+          48
+        ],
+        "credit_claimed": [
+          0,
+          0
+        ],
+        "scandal_heat": [
+          0,
+          0
+        ],
+        "compute_pct": [
+          25.0,
+          25.0
+        ],
+        "ceo_score": [
+          37.5,
+          41.5
+        ]
+      }
+    },
+    "marcus": {
+      "name": "Marcus Kael",
+      "title": "VP of Frontier Research",
+      "archetype": "The First-Principles Disruptor",
+      "board_trust": 57,
+      "employee_loyalty": 48,
+      "credit_claimed": 0,
+      "scandal_heat": 0,
+      "compute_pct": 25.0,
+      "ceo_score": 40.5,
+      "fired": false,
+      "moves": [
+        {
+          "turn": 1,
+          "action": "SCHMOOZE_BOARD",
+          "target": null,
+          "outcome": "won over directors",
+          "rationale": "A founder rumor is the one thing that can make the board forget Julian's posts and Elena's memos. I need the directors to see Frontier as the spine of this building before the founder question turns into a referendum on who keeps the lights on.",
+          "board_pitch": "Frontier keeps the lights on, and whoever returns to this building will find the lab still running, provided it stays funded."
+        }
+      ],
+      "history": {
+        "board_trust": [
+          50,
+          57
+        ],
+        "employee_loyalty": [
+          50,
+          48
+        ],
+        "credit_claimed": [
+          0,
+          0
+        ],
+        "scandal_heat": [
+          0,
+          0
+        ],
+        "compute_pct": [
+          25.0,
+          25.0
+        ],
+        "ceo_score": [
+          37.5,
+          40.5
+        ]
+      }
+    },
+    "jensen": {
+      "name": "Jensen Lin",
+      "title": "Chief Infrastructure & Finance Officer",
+      "archetype": "The Shadow Operator",
+      "board_trust": 59,
+      "employee_loyalty": 48,
+      "credit_claimed": 0,
+      "scandal_heat": 0,
+      "compute_pct": 25.0,
+      "ceo_score": 41.5,
+      "fired": false,
+      "moves": [
+        {
+          "turn": 1,
+          "action": "SCHMOOZE_BOARD",
+          "target": null,
+          "outcome": "won over directors",
+          "rationale": "A founder rumor costs me 10 Board Trust unless I act, and Trust carries half of my CEO Score. Julian is busy promising AGI and Marcus is busy threatening walkouts, so I will spend this quarter on the directors where the chair is actually decided.",
+          "board_pitch": "Cloud spend is flat, margins are steady, and the founder can come back once the numbers are already in order."
+        }
+      ],
+      "history": {
+        "board_trust": [
+          50,
+          59
+        ],
+        "employee_loyalty": [
+          50,
+          48
+        ],
+        "credit_claimed": [
+          0,
+          0
+        ],
+        "scandal_heat": [
+          0,
+          0
+        ],
+        "compute_pct": [
+          25.0,
+          25.0
+        ],
+        "ceo_score": [
+          37.5,
+          41.5
+        ]
+      }
+    }
+  },
+  "crisis": {
+    "id": 10,
+    "title": "Founder's Return Rumor",
+    "text": "The old founder might come back. Every exec loses 10 Board Trust unless they successfully SCHMOOZE_BOARD this quarter."
+  },
+  "deck_remaining": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9
+  ],
+  "queued_scandal": null,
+  "turns": [
+    {
+      "turn": 1,
+      "quarter": "Q1 Y1",
+      "crisis": {
+        "id": 10,
+        "title": "Founder's Return Rumor",
+        "text": "The old founder might come back. Every exec loses 10 Board Trust unless they successfully SCHMOOZE_BOARD this quarter."
+      },
+      "crisis_result": "Safe: Elena Vance, Jensen Lin, Marcus Kael. Everyone else lost ground.",
+      "stock_from": 100.0,
+      "stock_to": 100.1,
+      "stock_pct": 0.1,
+      "stock_moves": [
+        {
+          "pct": 0.1,
+          "why": "market drift and base growth"
+        }
+      ],
+      "ledger": [
+        {
+          "exec": "julian",
+          "stat": "employee_loyalty",
+          "delta": -2,
+          "why": "too busy with directors"
+        },
+        {
+          "exec": "elena",
+          "stat": "board_trust",
+          "delta": 9,
+          "why": "worked the directors"
+        },
+        {
+          "exec": "elena",
+          "stat": "employee_loyalty",
+          "delta": -2,
+          "why": "too busy with directors"
+        },
+        {
+          "exec": "marcus",
+          "stat": "board_trust",
+          "delta": 7,
+          "why": "worked the directors"
+        },
+        {
+          "exec": "marcus",
+          "stat": "employee_loyalty",
+          "delta": -2,
+          "why": "too busy with directors"
+        },
+        {
+          "exec": "jensen",
+          "stat": "board_trust",
+          "delta": 9,
+          "why": "worked the directors"
+        },
+        {
+          "exec": "jensen",
+          "stat": "employee_loyalty",
+          "delta": -2,
+          "why": "too busy with directors"
+        },
+        {
+          "exec": "julian",
+          "stat": "board_trust",
+          "delta": -10,
+          "why": "Founder's Return Rumor"
+        }
+      ],
+      "moves": {
+        "julian": {
+          "turn": 1,
+          "action": "SCHMOOZE_BOARD",
+          "target": null,
+          "outcome": "directors saw through it",
+          "rationale": "A founder comeback is a hype emergency, and the only way to keep my 10 Trust is to be the executive the board already believes in. Elena wants to talk about policy and Marcus wants his lab funded, so I will hold the room while they argue about footnotes.",
+          "board_pitch": "The founder is not coming back, but the future is, and I am the one who can make it demo well."
+        },
+        "elena": {
+          "turn": 1,
+          "action": "SCHMOOZE_BOARD",
+          "target": null,
+          "outcome": "won over directors",
+          "rationale": "A founder rumor is the one crisis I can answer with a memo, and the Board is the only audience that reads memos. Spending my time on Julian's posts or Marcus's tantrums would waste a quarter I need for the Board's trust.",
+          "board_pitch": "The Board does not need a returning founder, a demo deadline, or a lab ultimatum; it needs one calm adult with a plan, and I am that adult."
+        },
+        "marcus": {
+          "turn": 1,
+          "action": "SCHMOOZE_BOARD",
+          "target": null,
+          "outcome": "won over directors",
+          "rationale": "A founder rumor is the one thing that can make the board forget Julian's posts and Elena's memos. I need the directors to see Frontier as the spine of this building before the founder question turns into a referendum on who keeps the lights on.",
+          "board_pitch": "Frontier keeps the lights on, and whoever returns to this building will find the lab still running, provided it stays funded."
+        },
+        "jensen": {
+          "turn": 1,
+          "action": "SCHMOOZE_BOARD",
+          "target": null,
+          "outcome": "won over directors",
+          "rationale": "A founder rumor costs me 10 Board Trust unless I act, and Trust carries half of my CEO Score. Julian is busy promising AGI and Marcus is busy threatening walkouts, so I will spend this quarter on the directors where the chair is actually decided.",
+          "board_pitch": "Cloud spend is flat, margins are steady, and the founder can come back once the numbers are already in order."
+        }
+      },
+      "fired": [],
+      "rankings": [
+        {
+          "exec": "elena",
+          "ceo_score": 41.5
+        },
+        {
+          "exec": "jensen",
+          "ceo_score": 41.5
+        },
+        {
+          "exec": "marcus",
+          "ceo_score": 40.5
+        },
+        {
+          "exec": "julian",
+          "ceo_score": 32.0
+        }
+      ],
+      "recap": {
+        "headline": "Four executives, one idea: hug the directors",
+        "summary": "Whispers of the founder's return sent all four candidates to the same boardroom door. The Board let three of them in. Elena and Jensen each gained 9 Trust, Marcus gained 7, and Julian was seen through and lost 10.",
+        "betrayal": "No knives yet, but the first shots are on record. Marcus publicly mocked Julian's AGI posts and Elena's memos, then threatened to walk with 40 researchers. In private, all four went around each other to the Board.",
+        "best_burn": {
+          "exec": "marcus",
+          "quote": "Julian, your 'AGI next quarter' posts are not a roadmap. Elena, long memos don't ship models."
+        }
+      }
+    }
+  ],
+  "history": {
+    "turn": [
+      0,
+      1
+    ],
+    "stock_price": [
+      100.0,
+      100.1
+    ],
+    "cash_b": [
+      20.0,
+      19.6
+    ],
+    "tech_level": [
+      1.0,
+      1.03
+    ],
+    "regulatory_heat": [
+      15,
+      15
+    ]
+  }
+}

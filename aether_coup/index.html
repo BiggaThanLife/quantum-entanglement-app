@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>AetherCorp succession</title>
+<meta name="claude:search" content="Phone dashboard for a fictional corporate succession game. Four AI-played executives fight to become CEO of AetherCorp over 12 quarterly board meetings. Shows the live stock ticker, a stock and Board Trust chart, executive cards, a Slack-style backchannel feed with private DMs, and quarter-by-quarter board recaps. Dark trading and chat look.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0f0f10">
+<style>
+:root{color-scheme:dark;--bg:#0f0f10;--card:#191919;--line:#2e2e2e;--ink:#efefef;--dim:#a6a6a6;--up:#35c94b;--down:#ff7070;--warn:#fbb315;
+--julian:#338ced;--elena:#e76624;--marcus:#00a888;--jensen:#d28e05}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:90px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:clip;-webkit-text-size-adjust:100%}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+h1,h2,h3,p{margin:0}
+h2{font-size:20px;line-height:1.25;margin:28px 0 12px}
+.num{font-variant-numeric:tabular-nums}
+.dim{color:var(--dim)}.up{color:var(--up)}.down{color:var(--down)}
+header{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line)}
+.tick{max-width:560px;margin:auto;padding:10px 16px;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;column-gap:12px}
+.tick>*{flex:0 0 auto}.tick .px{flex:1 0 75%}
+.px{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.px b{font-size:26px;line-height:1.2}
+.px h1{font-size:15px;font-weight:700}
+.tick .meta{font-size:13px;color:var(--dim)}
+.tick .r{text-align:right}
+.live{font-size:13px;font-weight:700;display:inline-flex;align-items:center;gap:6px}
+.live i{width:9px;height:9px;border-radius:50%;background:var(--dim)}
+.live.on i{background:var(--up);animation:pulse 1.5s infinite}
+@keyframes pulse{50%{opacity:.25}}
+main{max-width:560px;margin:auto;padding:4px 16px 96px}
+section[hidden]{display:none}
+nav{position:fixed;bottom:0;left:0;right:0;z-index:5;background:var(--card);border-top:1px solid var(--line)}
+nav div{max-width:560px;margin:auto;display:grid;grid-template-columns:repeat(3,1fr)}
+nav button{min-height:58px;color:var(--dim);font-size:13px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;position:relative}
+nav svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+nav [aria-selected=true]{color:var(--ink);font-weight:700}
+nav .new::after{content:"";position:absolute;top:9px;left:calc(50% + 12px);width:9px;height:9px;border-radius:50%;background:var(--down)}
+.card{background:var(--card);border-radius:12px;padding:14px;margin-bottom:12px}
+.chart{margin:12px -16px 0;background:var(--card);padding:14px 0 8px;position:relative}
+.chart svg{display:block;width:100%;touch-action:pan-y}
+.legend{display:flex;flex-wrap:wrap;gap:4px 14px;padding:0 16px 8px;font-size:13px;color:var(--dim)}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.key{width:14px;height:3px;border-radius:2px;flex:none;display:inline-block}
+.tip{position:absolute;top:44px;pointer-events:none;background:#262626;border:1px solid #444;border-radius:8px;padding:8px 10px;font-size:13px;width:140px}
+.tip div{display:flex;align-items:center;gap:6px}.tip b{margin-left:auto}
+.chart details{padding:0 16px}
+summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-size:14px;color:var(--dim);gap:6px;list-style:none}
+summary::-webkit-details-marker{display:none}
+summary::before{content:"";width:7px;height:7px;border-right:2px solid;border-bottom:2px solid;transform:rotate(-45deg);flex:none;margin:0 4px 0 2px}
+details[open]>summary::before{transform:rotate(45deg)}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th,td{padding:6px 6px;text-align:right;border-top:1px solid var(--line);white-space:nowrap}
+th:first-child,td:first-child{text-align:left}
+.co{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;padding:16px 0 0}
+.co b{display:block;font-size:19px}.co span{font-size:13px;color:var(--dim)}
+.av{width:40px;height:40px;border-radius:10px;display:grid;place-items:center;font-weight:700;font-size:15px;color:#0f0f10;flex:none;background:var(--c)}
+.eh{display:flex;gap:12px;align-items:center}
+.eh h3{font-size:17px;line-height:1.25}.eh p{font-size:13px;color:var(--dim);line-height:1.35}
+.eh .sc{margin-left:auto;text-align:right;font-size:13px;color:var(--dim);flex:none}.eh .sc b{display:block;font-size:26px;line-height:1.1;color:var(--ink)}
+.bars{display:grid;gap:9px;margin-top:14px}
+.bar{display:grid;grid-template-columns:92px 1fr 78px;align-items:center;gap:10px;font-size:14px}
+.bar>span:first-child{color:var(--dim)}
+.bar .t{height:8px;border-radius:4px;background:#333;overflow:hidden}
+.bar .t i{display:block;height:100%;border-radius:0 4px 4px 0;background:var(--c)}
+.bar .v{text-align:right}
+.last{font-size:14px;margin-top:12px;color:var(--dim)}
+.fired{opacity:.55}
+.tag{font-size:13px;font-weight:700;border-radius:6px;padding:1px 7px;background:#333;display:inline-block}
+.chips{display:flex;gap:8px;margin:16px 0 0}
+.chips button{min-height:44px;padding:0 16px;border-radius:22px;background:var(--card);font-size:14px;color:var(--dim)}
+.chips [aria-pressed=true]{background:var(--ink);color:#0f0f10;font-weight:700}
+.day{display:flex;align-items:center;gap:10px;font-size:14px;font-weight:700;margin:24px 0 12px}
+.day::after{content:"";flex:1;height:1px;background:var(--line)}
+.sub{font-size:14px;font-weight:700;color:var(--dim);margin:18px 0 10px}
+.msg{display:flex;gap:10px;margin-bottom:16px}
+.msg .who{font-size:15px;font-weight:700;line-height:1.3}
+.msg .who span{font-weight:400;font-size:13px;color:var(--dim)}
+.msg p{overflow-wrap:anywhere}
+.rumor{background:#2a2110;border-radius:12px;padding:12px 14px;margin-bottom:12px}
+.rumor b{font-size:14px;color:var(--warn)}
+.dm{background:var(--card);border-radius:12px;padding:4px 14px;margin-bottom:10px}
+.dm summary{color:var(--ink);line-height:1.35;padding:8px 0}
+.dm summary .av{width:28px;height:28px;border-radius:8px;font-size:12px}
+.bub{background:#2a2a2a;border-radius:16px 16px 16px 4px;padding:10px 14px;margin:2px 0 12px;overflow-wrap:anywhere}
+.crisis{margin:0 -16px;background:var(--warn);color:#161206;padding:20px 16px 22px}
+.crisis h2{font-size:32px;line-height:1.05;margin:4px 0 10px}
+.crisis .res{margin-top:10px;font-weight:700}
+.turn h3{font-size:22px;line-height:1.2;margin:4px 0 10px}
+.turn p+p{margin-top:10px}
+blockquote{margin:16px 0;font-size:18px;line-height:1.35;font-weight:600}
+blockquote cite{display:block;font-size:14px;font-style:normal;font-weight:400;color:var(--dim);margin-top:6px}
+.why{list-style:none;margin:12px 0 0;padding:0;font-size:14px}
+.why li{display:grid;grid-template-columns:62px 1fr;padding:5px 0;border-top:1px solid var(--line)}
+.why b{font-variant-numeric:tabular-nums}
+.mv{border-top:1px solid var(--line);padding:10px 0;font-size:14px}
+.mv i{display:block;color:var(--dim);margin-top:4px}
+.end{margin:16px 0 0;background:var(--ink);color:#0f0f10;border-radius:12px;padding:16px;font-size:20px;font-weight:700;line-height:1.3}
+@media(prefers-reduced-motion:reduce){.live.on i{animation:none}}
+</style>
+</head>
+<body>
+<header><div class="tick" id="tick"><h1>AETH</h1><span class="live" id="live"><i></i>Connecting</span></div></header>
+<main>
+<section id="power" role="tabpanel" aria-labelledby="t-power"></section>
+<section id="chatter" role="tabpanel" aria-labelledby="t-chatter" hidden></section>
+<section id="board" role="tabpanel" aria-labelledby="t-board" hidden></section>
+</main>
+<nav><div role="tablist" aria-label="Views">
+<button role="tab" id="t-power" data-tab="power"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17l6-6 4 4 8-9M15 6h6v6"/></svg>Power</button>
+<button role="tab" id="t-chatter" data-tab="chatter"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v12H9l-5 4z"/></svg>Chatter</button>
+<button role="tab" id="t-board" data-tab="board"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h14v18H5zM9 8h6M9 12h6M9 16h3"/></svg>Board</button>
+</div></nav>
+<script>
+{
+const $ = id => document.getElementById(id);
+const esc = v => String(v ?? "").replace(/[&<>"']/g, c => "&#" + c.charCodeAt(0) + ";");
+const IDS = ["julian", "elena", "marcus", "jensen"];
+let W = null, F = null, rawW = "", rawF = "", lastOk = 0, tab = "power", filter = "all", hover = null, seen = 0;
+const opened = new Set(); // <details> the reader has expanded, kept across live re-renders
+const first = i => W.execs[i].name.split(" ")[0];
+const ini = i => W.execs[i].name.split(" ").map(s => s[0]).join("");
+const col = i => `var(--${i})`;
+const av = i => `<div class="av" style="--c:${col(i)}" aria-hidden="true">${esc(ini(i))}</div>`;
+const signed = (v, u = "") => (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v) + u;
+const cls = v => v > 0 ? "up" : v < 0 ? "down" : "dim";
+const act = a => ({STEAL_CREDIT:"Stole credit",STARVE_COMPUTE:"Starved compute",SAFETY_VETO:"Safety veto",LEAK_TO_PRESS:"Leaked to press",POACH_LOYALTY:"Poached loyalty",SHIP_DEMO:"Shipped a demo",THREATEN_WALKOUT:"Threatened walkout",SCHMOOZE_BOARD:"Schmoozed the Board"})[a] || a;
+const det = (key, sum, body, c = "") => `<details class="${c}" data-k="${key}"${opened.has(key) ? " open" : ""}><summary>${sum}</summary>${body}</details>`;
+
+function ticker() {
+  const c = W.company, d = c.stock_delta_pct;
+  $("tick").innerHTML = `<div class="px"><h1>AETH</h1><b class="num">$${c.stock_price.toFixed(2)}</b><span class="num ${cls(d)}">${d > 0 ? "▲" : d < 0 ? "▼" : ""} ${signed(d, "%")}</span></div>
+  <div class="r"><span class="live" id="live"><i></i></span></div><div class="meta num">Market cap $${c.market_cap_b}B</div><div class="meta r">${esc(W.quarter)}, meeting ${W.turn} of ${W.final_turn}</div>`;
+  badge();
+}
+function badge() {
+  const on = Date.now() - lastOk < 10000, el = $("live");
+  el.className = "live" + (on ? " on" : ""); el.lastChild.nodeType === 3 && el.lastChild.remove(); el.append(on ? "LIVE" : "OFFLINE");
+}
+
+function power() {
+  const c = W.company, end = W.status !== "active";
+  const ids = [...IDS].sort((a, b) => W.execs[a].fired - W.execs[b].fired || W.execs[b].ceo_score - W.execs[a].ceo_score);
+  const h = W.history;
+  $("power").innerHTML = (end ? `<div class="end">${esc(outcome())}</div>` : "") +
+  `<div class="chart" id="chart"><div class="legend"><span><i class="key" style="background:var(--ink)"></i>Stock</span>${IDS.map(i => `<span><i class="key" style="background:${col(i)}"></i>${esc(first(i))}</span>`).join("")}</div>
+  <svg id="svg" role="img" aria-label="AetherCorp stock price, and each executive's Board Trust, by quarter"></svg><div class="tip" id="tip" hidden></div>
+  ${det("table", "Show as a table", `<div class="scroll"><table class="num"><tr><th>Quarter</th><th>Stock</th>${IDS.map(i => `<th>${esc(first(i))}</th>`).join("")}</tr>${h.turn.map((t, n) => `<tr><td>${qn(t)}</td><td>$${h.stock_price[n].toFixed(2)}</td>${IDS.map(i => `<td>${W.execs[i].history.board_trust[n]}</td>`).join("")}</tr>`).join("")}</table></div>`)}</div>
+  <div class="co num"><div><b>$${c.cash_b}B</b><span>Cash</span></div><div><b>${c.tech_level.toFixed(2)}</b><span>Tech level</span></div><div><b>${c.regulatory_heat}/100</b><span>Regulatory heat</span></div></div>
+  <h2>The race for CEO</h2>` + ids.map(i => {
+    const e = W.execs[i], m = e.moves.at(-1);
+    const bar = (l, k, u = "") => { const s = e.history[k], v = e[k], d = s.length > 1 ? Math.round((v - s.at(-2)) * 10) / 10 : 0, good = k === "scandal_heat" ? -d : d;
+      return `<div class="bar"><span>${l}</span><div class="t"><i style="width:${v}%"></i></div><span class="v num">${v}${u} ${d ? `<span class="${cls(good)}">${signed(d)}</span>` : ""}</span></div>`; };
+    return `<article class="card${e.fired ? " fired" : ""}" style="--c:${col(i)}"><div class="eh">${av(i)}<div><h3>${esc(e.name)}</h3><p>${esc(e.title)}</p></div><div class="sc"><b class="num">${e.ceo_score}</b>${e.fired ? "Fired" : W.winner === i ? "CEO" : "CEO score"}</div></div>
+    <div class="bars">${bar("Trust", "board_trust")}${bar("Loyalty", "employee_loyalty")}${bar("Credit", "credit_claimed")}${bar("Scandal", "scandal_heat")}${bar("Compute", "compute_pct", "%")}</div>
+    ${m ? `<p class="last">${esc(act(m.action))}${m.target ? ", target " + esc(first(m.target)) : ""}: ${esc(m.outcome)}.</p>` : ""}</article>`; }).join("");
+  draw();
+}
+const qn = t => t ? `Q${(t - 1) % 4 + 1} Y${Math.floor((t - 1) / 4) + 1}` : "Start";
+const outcome = () => W.status === "fire_sale" ? "AetherCorp was sold for parts. Everybody loses." : W.winner ? `${W.execs[W.winner].name} is the new CEO of AetherCorp.` : "The Board fired every candidate.";
+
+// Two stacked panels share one time axis, because dollars and trust points are different scales.
+let geo = null;
+function draw() {
+  const svg = $("svg"); if (!svg || !svg.clientWidth) return;
+  const w = svg.clientWidth, H = 330, L = 40, R = w - 70, h = W.history, n = h.turn.length, span = Math.max(4, h.turn.at(-1));
+  const X = t => L + (R - L) * t / span, A = [22, 138], B = [184, 300];
+  const s = h.stock_price, lo = Math.floor(Math.min(...s) / 10) * 10 - 10, hi = Math.ceil(Math.max(...s) / 10) * 10 + 10;
+  const ys = v => A[1] - (A[1] - A[0]) * (v - lo) / (hi - lo), yt = v => B[1] - (B[1] - B[0]) * v / 100;
+  const tx = (x, y, t, a = "start", o = "") => `<text x="${x}" y="${y}" text-anchor="${a}" font-size="13" fill="var(--dim)" ${o}>${esc(t)}</text>`;
+  const grid = (y, l) => `<line x1="${L}" x2="${R}" y1="${y}" y2="${y}" stroke="var(--line)"/>` + tx(L - 6, y + 4, l, "end");
+  const path = (a, y) => "M" + a.map((v, k) => `${X(h.turn[k])},${y(v)}`).join("L");
+  const mid = Math.round((lo + hi) / 2);
+  let g = tx(L, 12, "Stock price") + [lo, mid, hi].map(v => grid(ys(v), "$" + v)).join("") + tx(L, 174, "Board Trust, out of 100") + [0, 50, 100].map(v => grid(yt(v), v)).join("");
+  const step = Math.ceil(span / 4);
+  for (let t = 0; t <= span; t += step) g += tx(X(t), H - 8, qn(t), t ? "middle" : "start");
+  g += `<path d="${path(s, ys)}" fill="none" stroke="var(--ink)" stroke-width="2" stroke-linejoin="round"/><circle cx="${X(h.turn[n - 1])}" cy="${ys(s[n - 1])}" r="4" fill="var(--ink)"/>`;
+  g += tx(X(h.turn[n - 1]) + 9, ys(s[n - 1]) - 7, "$" + s[n - 1].toFixed(0), "start", 'style="fill:var(--ink)"');
+  const ends = IDS.map(i => ({i, v: W.execs[i].history.board_trust})).map(o => ({...o, y: yt(o.v.at(-1))})).sort((a, b) => a.y - b.y);
+  for (const o of ends) g += `<path d="${path(o.v, yt)}" fill="none" stroke="${col(o.i)}" stroke-width="2" stroke-linejoin="round"/><circle cx="${X(h.turn[n - 1])}" cy="${o.y}" r="4" fill="${col(o.i)}" stroke="var(--card)" stroke-width="1.5"/>`;
+  let y = -99; const lab = ends.map(o => ({...o, ly: y = Math.max(o.y + 4, y + 14)}));
+  const over = Math.max(0, lab.at(-1).ly - (B[1] + 4)); for (let k = lab.length - 1, lim = B[1] + 4; over && k >= 0; k--) { lab[k].ly = Math.min(lab[k].ly, lim); lim = lab[k].ly - 14; }
+  for (const o of lab) g += tx(X(h.turn[n - 1]) + 9, o.ly, first(o.i));
+  g += `<line id="hair" y1="${A[0]}" y2="${B[1]}" stroke="var(--dim)" visibility="hidden"/>`;
+  svg.setAttribute("viewBox", `0 0 ${w} ${H}`); svg.style.height = H + "px"; svg.innerHTML = g;
+  geo = {X, span, L, R, w}; tip();
+}
+function tip() {
+  const t = $("tip"), hair = $("hair"); if (!t || !hair || !geo) return;
+  const k = hover === null ? -1 : W.history.turn.indexOf(hover);
+  t.hidden = k < 0; hair.setAttribute("visibility", k < 0 ? "hidden" : "visible"); if (k < 0) return;
+  const x = geo.X(hover); hair.setAttribute("x1", x); hair.setAttribute("x2", x);
+  t.style.left = (x > geo.w / 2 ? x - 152 : x + 12) + "px";
+  t.innerHTML = `<span class="dim">${qn(hover)}</span><div><i class="key" style="background:var(--ink)"></i>Stock<b class="num">$${W.history.stock_price[k].toFixed(2)}</b></div>` + IDS.map(i => `<div><i class="key" style="background:${col(i)}"></i>${esc(first(i))}<b class="num">${W.execs[i].history.board_trust[k]}</b></div>`).join("");
+}
+for (const ev of ["pointermove", "pointerdown"]) addEventListener(ev, e => {
+  const svg = $("svg"); if (!svg || !geo) return;
+  if (!svg.contains(e.target)) { if (hover !== null) { hover = null; tip(); } return; }
+  const x = e.clientX - svg.getBoundingClientRect().left;
+  hover = Math.max(0, Math.min(W.turn, W.history.turn.at(-1), Math.round((x - geo.L) / (geo.R - geo.L) * geo.span))); tip();
+});
+
+function chatter() {
+  const by = {}; for (const m of F.messages) (by[m.turn] ??= []).push(m);
+  const msg = m => `<div class="msg">${av(m.from)}<div><div class="who">${esc(W.execs[m.from].name)}</div><p>${esc(m.text)}</p></div></div>`;
+  const dm = m => { const to = m.channel === "press-leak" ? "the press, anonymously" : m.channel === "board-whisper" ? "the Board" : first(m.to);
+    return det("m" + m.id, `${av(m.from)}<span>${esc(first(m.from))} to ${esc(to)}</span>`, `<div class="bub">${esc(m.text)}</div>${m.traced ? '<p class="down" style="font-size:14px;margin-bottom:12px">The leak was traced back to the sender.</p>' : ""}`, "dm"); };
+  $("chatter").innerHTML = `<div class="chips" role="group" aria-label="Filter messages">${[["all", "Everything"], ["pub", "Public"], ["priv", "Private"]].map(([k, l]) => `<button data-f="${k}" aria-pressed="${filter === k}">${l}</button>`).join("")}</div>` +
+  (Object.keys(by).length ? "" : `<p class="card" style="margin-top:16px">No messages yet. The backchannel opens with the first board meeting.</p>`) +
+  Object.keys(by).map(Number).sort((a, b) => b - a).map(t => {
+    const a = by[t], of = c => a.filter(m => m.channel === c), leaks = of("press-leak"), priv = a.filter(m => ["dm", "board-whisper", "press-leak"].includes(m.channel)), hands = of("all-hands");
+    return `<div class="day">${esc(a[0].quarter)}</div>` + (filter !== "priv" ? `<div class="sub"># exec-general</div>${of("exec-general").map(msg).join("")}` + leaks.map(m => `<div class="rumor"><b>Leaked press rumor</b><p>${esc(m.text)}</p></div>`).join("") : "") +
+    (filter !== "pub" && priv.length ? `<div class="sub">Private DMs and intercepted leaks</div>${priv.map(dm).join("")}` : "") +
+    (filter !== "priv" && hands.length ? `<div class="sub">Said at the all-hands</div>${hands.map(msg).join("")}` : ""); }).join("");
+}
+
+function board() {
+  const c = W.crisis, now = W.turns.find(t => t.turn === W.turn);
+  $("board").innerHTML = (c ? `<div class="crisis"><p>Crisis card, ${esc(W.quarter)}</p><h2>${esc(c.title)}</h2><p>${esc(c.text)}</p><p class="res">${now ? esc(now.crisis_result) : "The executives are still making their moves."}</p></div>` : `<p class="card" style="margin-top:16px">No crisis yet.</p>`) +
+  [...W.turns].reverse().map(t => { const r = t.recap;
+    return `<article class="turn"><div class="day">${esc(t.quarter)}</div><h3>${esc(r ? r.headline : "The Board is writing up this quarter")}</h3><p class="num">AETH closed at $${t.stock_to.toFixed(2)}, <span class="${cls(t.stock_pct)}">${signed(t.stock_pct, "%")}</span>.</p>` +
+    (r ? `<p>${esc(r.summary)}</p><blockquote>“${esc(r.best_burn.quote)}”<cite>${esc(W.execs[r.best_burn.exec].name)}, burn of the quarter</cite></blockquote><p><b>Who betrayed whom.</b> ${esc(r.betrayal)}</p>` : "") +
+    t.fired.map(i => `<p class="down"><b>Fired: ${esc(W.execs[i].name)}</b></p>`).join("") +
+    `<ul class="why" aria-label="Why the stock moved">${t.stock_moves.map(s => `<li><b class="${cls(s.pct)}">${signed(s.pct, "%")}</b><span>${esc(s.why)}</span></li>`).join("")}</ul>` +
+    det("t" + t.turn, "Moves and inner monologues", IDS.filter(i => t.moves[i]).map(i => { const m = t.moves[i]; return `<div class="mv"><b>${esc(first(i))}: ${esc(act(m.action))}${m.target ? ", target " + esc(first(m.target)) : ""}</b><br>${esc(m.outcome)}<i>${esc(m.rationale)}</i></div>`; }).join("")) + `</article>`; }).join("");
+}
+
+function show(t) {
+  tab = IDS.length && ["power", "chatter", "board"].includes(t) ? t : "power";
+  for (const b of document.querySelectorAll("nav button")) { const on = b.dataset.tab === tab; b.setAttribute("aria-selected", on); $(b.dataset.tab).hidden = !on; }
+  if (tab === "chatter") markSeen(); if (tab === "power" && W) draw();
+}
+function markSeen() { if (F) { seen = F.messages.length; try { localStorage.aethSeen = W.seed + ":" + seen; } catch {} } $("t-chatter").classList.remove("new"); }
+document.querySelector("nav").onclick = e => { const b = e.target.closest("button"); if (b) { history.replaceState(null, "", "#" + b.dataset.tab); show(b.dataset.tab); scrollTo(0, 0); } };
+addEventListener("hashchange", () => show(location.hash.slice(1)));
+document.addEventListener("click", e => { const f = e.target.closest("[data-f]"); if (f) { filter = f.dataset.f; chatter(); document.querySelector(`[data-f=${filter}]`).focus(); } });
+document.addEventListener("toggle", e => { const k = e.target.dataset?.k; if (k) e.target.open ? opened.add(k) : opened.delete(k); }, true);
+
+async function get(f) {
+  const r = await fetch(`${f}?t=${Date.now()}`, {cache: "no-store"});
+  if (!r.ok) throw Error(r.status); return r.text();
+}
+async function poll() {
+  try {
+    const [a, b] = await Promise.all([get("world_state.json"), get("chatter_feed.json")]);
+    const w = JSON.parse(a), f = JSON.parse(b); lastOk = Date.now();
+    if (a !== rawW || b !== rawF) {
+      const start = !W; W = w; F = f; rawW = a; rawF = b;
+      if (start) try { const [s, n] = (localStorage.aethSeen || "").split(":"); if (s == W.seed) seen = +n || 0; } catch {}
+      ticker(); power(); chatter(); board();
+      if (tab === "chatter") markSeen(); else $("t-chatter").classList.toggle("new", F.messages.length > seen);
+    }
+  } catch (e) { console.warn("poll failed", e); }
+  badge(); setTimeout(poll, 3000);
+}
+const ro = new ResizeObserver(() => W && draw()); ro.observe(document.querySelector("main"));
+show(location.hash.slice(1)); poll();
+}
+</script>
+</body>
+</html>
