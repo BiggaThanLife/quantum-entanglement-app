@@ -410,13 +410,14 @@ export function startBuild({ set, prog, ui, onExit }) {
   let preview = null, previewRot = 0;
   const placedFree = prog.free || [];
   // the stud columns a placed piece covers (its real shape, not its bounding box)
-  // a piece half a stud off the grid (on a jumper's stud) takes up both cells it straddles
-  const halves = v => Number.isInteger(v) ? [v] : [Math.floor(v), Math.ceil(v)];
+  // What a piece covers, in half-stud squares (a stud's square is four of them), so a piece
+  // half a stud off the grid (on a jumper's stud) covers exactly where it is.
   const colsOf = b => {
-    const cells = cellsCovered(partOf(b.p), b.r).map(([x, z]) => [b.x + x, b.z + z]);
-    if (Number.isInteger(b.x) && Number.isInteger(b.z)) return cells;
-    const seen = new Set(), out = [];
-    for (const [x, z] of cells) for (const xx of halves(x)) for (const zz of halves(z)) { const k = xx + ',' + zz; if (!seen.has(k)) { seen.add(k); out.push([xx, zz]); } }
+    const out = [];
+    for (const [x, z] of cellsCovered(partOf(b.p), b.r)) {
+      const hx = Math.round((b.x + x) * 2), hz = Math.round((b.z + z) * 2);
+      out.push([hx, hz], [hx + 1, hz], [hx, hz + 1], [hx + 1, hz + 1]);
+    }
     return out;
   };
   const cellsOf = (b, dy = 0) => {
@@ -499,7 +500,8 @@ export function startBuild({ set, prog, ui, onExit }) {
     const { fw, fd } = footprint(partOf(b.p), b.r);
     let best = null, bd = Infinity;
     for (const q of placedFree) {
-      if (q === moving || !isJumper(q.p) || q.y + partOf(q.p).h !== b.y) continue;
+      const top = q.y + partOf(q.p).h;
+      if (q === moving || !isJumper(q.p) || top > b.y) continue;          // (below the piece: it can drop onto it)
       for (const [sx, sz] of jumperStuds(q)) {
         const ax = sx - 0.5, az = sz - 0.5;                               // a cell centred on the stud starts here
         if (Number.isInteger(ax) && Number.isInteger(az)) continue;       // already on the grid
@@ -507,10 +509,12 @@ export function startBuild({ set, prog, ui, onExit }) {
         if (d > Math.max(fw, fd) / 2 + 0.6 || d >= bd) continue;           // only when the piece is over that stud
         const x = ax + THREE.MathUtils.clamp(Math.round(rx - ax), 1 - fw, 0), z = az + THREE.MathUtils.clamp(Math.round(rz - az), 1 - fd, 0);
         if (x < 0 || z < 0 || x + fw > plateN + BENCH || z + fd > plateN) continue;
-        best = { ...b, x, z }; bd = d;
+        const to = { ...b, x, z, y: top };
+        if (restLevel(to) !== top) continue;                                // something else is in the way
+        best = to; bd = d;
       }
     }
-    return best && restLevel(best) <= b.y ? best : b;
+    return best || b;
   }
   function showPreview(b) {
     const o = preview && preview.userData.b;
@@ -680,8 +684,8 @@ export function startBuild({ set, prog, ui, onExit }) {
       const b = { p: q.p, c: q.c, r: q.r, x: at.x + q.dx, y: at.y, z: at.z + q.dz };
       const s = onJumper(b, rx + q.dx, rz + q.dz);
       if (s === b) continue;
-      const to = { x: s.x - q.dx, y: at.y, z: s.z - q.dz }, d = Math.hypot(to.x - rx, to.z - rz);
-      if (d < bd && groupFits(to)) { bd = d; best = to; }
+      const to = { x: s.x - q.dx, y: s.y, z: s.z - q.dz }, d = Math.hypot(to.x - rx, to.z - rz);
+      if (d < bd && groupFits(to) && groupRest(to) === to.y) { bd = d; best = to; }
     }
     return best || at;
   }
